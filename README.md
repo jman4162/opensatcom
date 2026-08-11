@@ -155,10 +155,10 @@ If you use OpenSatCom in your research or publications, please cite:
 @software{opensatcom,
   author       = {Hodge, John},
   title        = {OpenSatCom: Open-Source Satellite Communications Engineering Toolkit},
-  year         = {2025},
+  year         = {2026},
   publisher    = {GitHub},
   url          = {https://github.com/jman4162/opensatcom},
-  version      = {0.4.0},
+  version      = {0.5.1},
   license      = {MIT}
 }
 ```

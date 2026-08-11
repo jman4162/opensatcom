@@ -59,9 +59,12 @@ class TestSnapshotGolden:
         # Frozen golden values (computed analytically):
         # TX power: 10*log10(200) ≈ 23.01 dBW
         # TX losses: 2.0 dB
-        # TX gain: 10*log10(4*pi*64) ≈ 29.05 dBi
-        # EIRP ≈ 23.01 - 2.0 + 29.05 = 50.06 dBW
-        assert out.eirp_dbw == pytest.approx(50.06, abs=0.1)
+        # TX gain: 10*log10(4*pi*64) - 1.18 taper loss ≈ 27.88 dBi
+        #   (the Taylor -28 taper costs its efficiency; the earlier golden of
+        #   29.05 dBi froze a bug where the requested taper was silently
+        #   ignored because the wrapper imported a nonexistent module)
+        # EIRP ≈ 23.01 - 2.0 + 27.88 = 48.89 dBW
+        assert out.eirp_dbw == pytest.approx(48.89, abs=0.1)
 
         # FSPL at 19.7 GHz / 1200 km ≈ 179.92 dB
         assert out.path_loss_db == pytest.approx(179.92, abs=0.1)
@@ -69,11 +72,11 @@ class TestSnapshotGolden:
         # G/T = 35 - 10*log10(500) ≈ 35 - 26.99 = 8.01 dB/K
         assert out.gt_dbk == pytest.approx(8.01, abs=0.1)
 
-        # C/N0 = 50.06 - 179.92 + 8.01 + 228.6 ≈ 106.75 dB-Hz
-        assert out.cn0_dbhz == pytest.approx(106.75, abs=0.2)
+        # C/N0 = 48.89 - 179.92 + 8.01 + 228.6 ≈ 105.58 dB-Hz
+        assert out.cn0_dbhz == pytest.approx(105.58, abs=0.2)
 
-        # Eb/N0 = C/N0 - 10*log10(BW) = 106.75 - 83.01 ≈ 23.74 dB
-        assert out.ebn0_db == pytest.approx(23.74, abs=0.2)
+        # Eb/N0 = C/N0 - 10*log10(BW) = 105.58 - 83.01 ≈ 22.57 dB
+        assert out.ebn0_db == pytest.approx(22.57, abs=0.2)
 
-        # Margin = Eb/N0 - required = 23.74 - 6.0 ≈ 17.74 dB
-        assert out.margin_db == pytest.approx(17.74, abs=0.2)
+        # Margin = Eb/N0 - required = 22.57 - 6.0 ≈ 16.57 dB
+        assert out.margin_db == pytest.approx(16.57, abs=0.2)

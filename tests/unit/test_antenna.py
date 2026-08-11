@@ -1,5 +1,7 @@
 """Tests for antenna models."""
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -57,3 +59,99 @@ class TestPamArrayAntenna:
         theta = np.array([0.0])
         phi = np.array([0.0])
         assert ant.gain_dbi(theta, phi, 19.7e9)[0] == pytest.approx(expected_dbi, rel=1e-6)
+
+
+class TestPamArrayAntennaWithPhasedArrayModeling:
+    """Pattern-shaping tests; require the real phased-array-modeling package.
+
+    The wrapper used to `import pam`, a name phased-array-modeling has never
+    exported (its import name is `phased_array`), so the binding could never
+    succeed and every call silently took the analytic fallback. These tests
+    exist so that regression cannot come back: they bind against the real
+    package and assert behavior the fallback cannot produce.
+    """
+
+    pa = pytest.importorskip("phased_array", reason="requires the 'pam' extra")
+
+    def test_binds_to_phased_array_modeling(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            ant = PamArrayAntenna(nx=8, ny=8)
+        assert ant._pa is not None
+
+    def test_tracking_beam_returns_peak_everywhere(self) -> None:
+        """steering=None models a terminal that follows the target."""
+        ant = PamArrayAntenna(nx=16, ny=16)
+        theta = np.array([0.0, 30.0, 60.0])
+        gains = ant.gain_dbi(theta, np.zeros(3), 19.7e9)
+        assert np.allclose(gains, ant._peak_gain_dbi)
+
+    def test_pattern_falls_off_boresight(self) -> None:
+        """The fallback returns peak gain everywhere; a fixed beam cannot."""
+        ant = PamArrayAntenna(nx=16, ny=16, dx_lambda=0.5, dy_lambda=0.5, steering=(0.0, 0.0))
+        theta = np.array([0.0, 10.0, 30.0])
+        phi = np.zeros(3)
+        gains = ant.gain_dbi(theta, phi, 19.7e9)
+        assert gains[0] == pytest.approx(ant._peak_gain_dbi, abs=1e-9)
+        assert gains[1] < gains[0] - 3.0
+        assert gains[2] < gains[0] - 10.0
+
+    def test_uniform_first_sidelobe_near_minus_13(self) -> None:
+        """Uniform illumination has a -13.2 dB first sidelobe."""
+        ant = PamArrayAntenna(nx=16, ny=16, dx_lambda=0.5, dy_lambda=0.5, steering=(0.0, 0.0))
+        theta = np.linspace(0.0, 30.0, 3001)
+        phi = np.zeros_like(theta)
+        rel = ant.gain_dbi(theta, phi, 19.7e9) - ant._peak_gain_dbi
+
+        # First local maximum after the first null.
+        peaks = [
+            i
+            for i in range(1, len(rel) - 1)
+            if rel[i] >= rel[i - 1] and rel[i] >= rel[i + 1] and theta[i] > 1.0
+        ]
+        assert rel[peaks[0]] == pytest.approx(-13.2, abs=0.3)
+
+    @staticmethod
+    def _peak_sidelobe_db(ant: PamArrayAntenna) -> float:
+        """Highest local maximum other than the main beam, relative to peak.
+
+        Local-maximum detection, never a hand-set angular cutoff: the main
+        lobe widens with taper, so any fixed cutoff eventually sits on the
+        main-lobe skirt and reports the skirt instead of a sidelobe.
+        """
+        theta = np.linspace(0.0, 60.0, 6001)
+        phi = np.zeros_like(theta)
+        rel = ant.gain_dbi(theta, phi, 19.7e9) - ant._peak_gain_dbi
+        peaks = [
+            float(rel[i])
+            for i in range(1, len(rel) - 1)
+            if rel[i] >= rel[i - 1] and rel[i] >= rel[i + 1] and rel[i] < -0.5
+        ]
+        return max(peaks)
+
+    def test_taylor_taper_lowers_sidelobes_and_peak(self) -> None:
+        uniform = PamArrayAntenna(nx=16, ny=16, steering=(0.0, 0.0))
+        tapered = PamArrayAntenna(nx=16, ny=16, taper=("taylor", -30), steering=(0.0, 0.0))
+
+        u_sll = self._peak_sidelobe_db(uniform)
+        t_sll = self._peak_sidelobe_db(tapered)
+
+        assert u_sll == pytest.approx(-13.2, abs=0.5)
+        assert t_sll < u_sll - 5.0
+        # Taper efficiency reduces the peak gain.
+        assert tapered._peak_gain_dbi < uniform._peak_gain_dbi
+
+    def test_steering_moves_the_peak(self) -> None:
+        ant = PamArrayAntenna(nx=16, ny=16, steering=(20.0, 0.0))
+        theta = np.linspace(0.0, 40.0, 4001)
+        phi = np.zeros_like(theta)
+        gains = ant.gain_dbi(theta, phi, 19.7e9)
+        assert theta[int(np.argmax(gains))] == pytest.approx(20.0, abs=0.2)
+
+    def test_eirp_uses_directional_gain(self) -> None:
+        """With a fixed beam, EIRP off the beam must reflect the pattern."""
+        ant = PamArrayAntenna(nx=16, ny=16, steering=(0.0, 0.0))
+        on = ant.eirp_dbw(0.0, 0.0, 19.7e9, tx_power_w=10.0)
+        off = ant.eirp_dbw(30.0, 0.0, 19.7e9, tx_power_w=10.0)
+        assert on == pytest.approx(10.0 + ant._peak_gain_dbi, abs=1e-6)
+        assert off < on - 10.0
