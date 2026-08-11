@@ -34,7 +34,7 @@ jobs:
           python-version: "3.12"
       - name: Install and test
         run: |
-          pip install -e ".[dev]"
+          pip install -e ".[dev,pam]"
           pytest tests/ -v --tb=short
 
   publish:
