@@ -94,12 +94,19 @@ class TestCouplingAwareAntenna:
         assert gains.shape == (3,)
 
     def test_steered_antenna(self) -> None:
-        """Steering should shift the peak gain direction."""
+        """Steering should shift the peak gain direction.
+
+        Under the documented convention steering_el_deg maps to theta (polar
+        angle from the array normal) and steering_az_deg to phi. Steering 20
+        degrees off the normal is therefore steering_el_deg=20; the old test
+        set steering_az_deg=20, which under the corrected math is a pure
+        azimuth rotation at broadside, a no-op.
+        """
         ant_broadside = CouplingAwareAntenna.from_npz(
             FIXTURE_PATH, steering_az_deg=0.0, steering_el_deg=0.0
         )
         ant_steered = CouplingAwareAntenna.from_npz(
-            FIXTURE_PATH, steering_az_deg=20.0, steering_el_deg=0.0
+            FIXTURE_PATH, steering_az_deg=0.0, steering_el_deg=20.0
         )
 
         # At 20 deg, steered antenna should have higher gain

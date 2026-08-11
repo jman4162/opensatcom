@@ -15,10 +15,15 @@ class CouplingData:
 
     Attributes
     ----------
-    coupling_matrix : complex S-parameter matrix, shape (N_elem, N_elem)
-    element_patterns : complex gain per element, shape (N_elem, N_theta, N_phi)
-    theta_grid_deg : elevation angle grid, shape (N_theta,)
-    phi_grid_deg : azimuth angle grid, shape (N_phi,)
+    coupling_matrix : complex scattering matrix, shape (N_elem, N_elem).
+        Consumers apply the (I + S)^-1 coupling correction; see
+        CouplingAwareAntenna.
+    element_patterns : linear complex voltage patterns relative to isotropic,
+        shape (N_elem, N_theta, N_phi); |p|^2 is element gain.
+    theta_grid_deg : polar angle from the array normal, degrees, shape
+        (N_theta,), strictly increasing.
+    phi_grid_deg : azimuthal angle around the normal, degrees, shape
+        (N_phi,), strictly increasing.
     freq_hz : frequency (scalar or array of frequencies)
     array_positions_m : element positions, shape (N_elem, 2) or (N_elem, 3)
     metadata : additional metadata from the artifact
@@ -38,7 +43,13 @@ class CouplingData:
 
 
 def load_npz_artifact(path: str | Path) -> CouplingData:
-    """Load an EdgeFEM artifact from a .npz file.
+    """Load coupling data from the six-key ``.npz`` layout.
+
+    This is opensatcom's own historical layout, kept for backward
+    compatibility with existing fixtures. EdgeFEM has never produced it: what
+    EdgeFEM actually ships is the ``EdgeFEM_ArrayPackage`` JSON plus a
+    two-cut pattern CSV, loaded by
+    :func:`opensatcom.antenna.edgefem_json_loader.load_array_package`.
 
     Expected arrays in the .npz:
     - coupling_matrix: (N_elem, N_elem) complex
@@ -57,8 +68,14 @@ def load_npz_artifact(path: str | Path) -> CouplingData:
 
     data = np.load(path, allow_pickle=True)
 
-    required = ["coupling_matrix", "element_patterns", "theta_grid_deg",
-                 "phi_grid_deg", "freq_hz", "array_positions_m"]
+    required = [
+        "coupling_matrix",
+        "element_patterns",
+        "theta_grid_deg",
+        "phi_grid_deg",
+        "freq_hz",
+        "array_positions_m",
+    ]
     for key in required:
         if key not in data:
             raise ValueError(f"Missing required array '{key}' in {path}")

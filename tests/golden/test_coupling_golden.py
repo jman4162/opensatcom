@@ -21,8 +21,10 @@ class TestCouplingGolden:
     def test_steered_gain_shift(self) -> None:
         """Steered array gain at steer direction should exceed broadside at same angle."""
         ant_broadside = CouplingAwareAntenna.from_npz(FIXTURE_PATH)
+        # steering_el_deg maps to theta (polar from the array normal); the
+        # old value steered azimuth at broadside, which is a no-op.
         ant_steered = CouplingAwareAntenna.from_npz(
-            FIXTURE_PATH, steering_az_deg=20.0, steering_el_deg=0.0
+            FIXTURE_PATH, steering_az_deg=0.0, steering_el_deg=20.0
         )
         theta = np.array([20.0])
         phi = np.array([0.0])

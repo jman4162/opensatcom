@@ -19,14 +19,27 @@ class CouplingAwareAntenna:
     2. Coupling correction via S-parameter matrix
     3. Array factor with element positions and steering weights
 
+    Angle convention (matches the pattern grid and the link engine's call
+    order): the first angle is theta, the polar angle from the array normal
+    in degrees (the grid's first axis); the second is phi, the azimuthal
+    angle around the normal (the grid's second axis). Direction cosines are
+    u = sin(theta) cos(phi), v = sin(theta) sin(phi).
+
+    The coupling correction is the (I + S)^-1 form: ``coupling_matrix`` is a
+    scattering matrix at the artifact's reference impedance, and the active
+    element response is (I + S)^-1 applied to the isolated responses. A
+    producer exporting anything other than S-parameters breaks this term.
+
     Parameters
     ----------
     coupling_data : CouplingData
         Coupling data loaded from an EdgeFEM artifact.
     steering_az_deg : float
-        Beam steering azimuth in degrees (default 0.0).
+        Steering phi (azimuthal angle around the array normal), degrees.
+        The parameter name is historical; it maps to phi above.
     steering_el_deg : float
-        Beam steering elevation in degrees (default 0.0).
+        Steering theta (polar angle from the array normal), degrees.
+        The parameter name is historical; it maps to theta above.
     """
 
     def __init__(
@@ -42,9 +55,7 @@ class CouplingAwareAntenna:
         # Precompute coupling correction matrix: (I + S)^-1
         n = coupling_data.n_elements
         identity = np.eye(n, dtype=complex)
-        self._coupling_correction = np.linalg.inv(
-            identity + coupling_data.coupling_matrix
-        )
+        self._coupling_correction = np.linalg.inv(identity + coupling_data.coupling_matrix)
 
         # Precompute steering weights
         self._weights = self._compute_steering_weights()
@@ -65,11 +76,12 @@ class CouplingAwareAntenna:
         wavelength = SPEED_OF_LIGHT_MPS / freq
         k = 2.0 * np.pi / wavelength
 
-        # Direction cosines for steering direction
-        az_rad = np.radians(self._steering_az)
-        el_rad = np.radians(self._steering_el)
-        u0 = np.cos(el_rad) * np.sin(az_rad)
-        v0 = np.sin(el_rad)
+        # Direction cosines, u = sin(theta) cos(phi), v = sin(theta) sin(phi):
+        # steering_el maps to theta (polar from normal), steering_az to phi.
+        theta0_rad = np.radians(self._steering_el)
+        phi0_rad = np.radians(self._steering_az)
+        u0 = np.sin(theta0_rad) * np.cos(phi0_rad)
+        v0 = np.sin(theta0_rad) * np.sin(phi0_rad)
 
         # Phase weights for uniform steering
         if positions.shape[1] >= 2:
@@ -80,17 +92,17 @@ class CouplingAwareAntenna:
         weights: np.ndarray = np.exp(-1j * phase) / np.sqrt(n_elem)
         return weights
 
-    def _evaluate_array_gain(
-        self, theta_deg: np.ndarray, phi_deg: np.ndarray
-    ) -> np.ndarray:
+    def _evaluate_array_gain(self, theta_deg: np.ndarray, phi_deg: np.ndarray) -> np.ndarray:
         """Compute array gain (linear) for given directions.
 
         Parameters
         ----------
         theta_deg : numpy.ndarray
-            Azimuth angles in degrees, shape ``(N,)``.
+            Polar angles from the array normal in degrees, shape ``(N,)`` —
+            looked up on the pattern grid's first axis.
         phi_deg : numpy.ndarray
-            Elevation angles in degrees, shape ``(N,)``.
+            Azimuthal angles in degrees, shape ``(N,)`` — the grid's second
+            axis.
 
         Returns
         -------
@@ -120,9 +132,7 @@ class CouplingAwareAntenna:
                     bounds_error=False,
                     fill_value=0.0,
                 )
-                elem_response[e] = interp(
-                    np.array([[float(theta_deg[d]), float(phi_deg[d])]])
-                )[0]
+                elem_response[e] = interp(np.array([[float(theta_deg[d]), float(phi_deg[d])]]))[0]
 
             # Apply coupling correction
             corrected = self._coupling_correction @ elem_response
@@ -139,10 +149,15 @@ class CouplingAwareAntenna:
             k = 2.0 * np.pi / wavelength
             positions = data.array_positions_m
 
-            az_rad = np.radians(float(theta_deg[d]))
-            el_rad = np.radians(float(phi_deg[d]))
-            u = np.cos(el_rad) * np.sin(az_rad)
-            v = np.sin(el_rad)
+            # First argument is theta (polar from normal, the grid's first
+            # axis); second is phi (azimuth). The old code read the first
+            # argument as azimuth while the grid lookup used it as the theta
+            # axis, so the pattern and the array factor disagreed about which
+            # angle was which.
+            theta_rad = np.radians(float(theta_deg[d]))
+            phi_rad = np.radians(float(phi_deg[d]))
+            u = np.sin(theta_rad) * np.cos(phi_rad)
+            v = np.sin(theta_rad) * np.sin(phi_rad)
 
             if positions.shape[1] >= 2:
                 phase = k * (positions[:, 0] * u + positions[:, 1] * v)
@@ -157,17 +172,15 @@ class CouplingAwareAntenna:
 
         return gains
 
-    def gain_dbi(
-        self, theta_deg: np.ndarray, phi_deg: np.ndarray, f_hz: float
-    ) -> np.ndarray:
+    def gain_dbi(self, theta_deg: np.ndarray, phi_deg: np.ndarray, f_hz: float) -> np.ndarray:
         """Return gain in dBi accounting for coupling effects.
 
         Parameters
         ----------
         theta_deg : numpy.ndarray
-            Azimuth angles in degrees.
+            Polar angles from the array normal in degrees.
         phi_deg : numpy.ndarray
-            Elevation angles in degrees.
+            Azimuthal angles in degrees.
         f_hz : float
             Carrier frequency in Hz (for reference; pattern data at nearest freq).
 
@@ -177,15 +190,14 @@ class CouplingAwareAntenna:
             Gain values in dBi, same shape as *theta_deg*.
         """
         gain_lin = self._evaluate_array_gain(theta_deg, phi_deg)
-        # Normalize to directivity: 4*pi * gain / (sum over sphere)
-        # For simplicity, use the raw array gain with element patterns
-        # that are already calibrated in dBi-equivalent units
+        # element_patterns are linear complex voltage patterns relative to
+        # isotropic (|p|^2 is element gain), so |sum|^2 of the weighted,
+        # coupling-corrected responses is already power gain relative to
+        # isotropic and converts to dBi directly.
         safe_gain = np.maximum(gain_lin, 1e-20)
         return np.array([lin_to_db10(g) for g in safe_gain])
 
-    def eirp_dbw(
-        self, theta_deg: float, phi_deg: float, f_hz: float, tx_power_w: float
-    ) -> float:
+    def eirp_dbw(self, theta_deg: float, phi_deg: float, f_hz: float, tx_power_w: float) -> float:
         """Compute EIRP in a given direction.
 
         Parameters
