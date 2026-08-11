@@ -38,7 +38,14 @@ class TestFSPLGolden:
 @pytest.mark.golden
 class TestSnapshotGolden:
     def test_hello_world_snapshot(self) -> None:
-        """Frozen snapshot link budget matching spec Hello World."""
+        """Frozen snapshot link budget matching spec Hello World.
+
+        Pins the link budget with the Taylor -28 taper actually synthesized,
+        which needs phased-array-modeling (the pam extra). Without it the
+        taper is skipped and TX gain comes out 1.18 dB higher; the analytic
+        no-taper values are pinned by the unit tests instead.
+        """
+        pytest.importorskip("phased_array", reason="requires the 'pam' extra")
         tx = Terminal("sat", 0.0, 0.0, 550e3)
         rx = Terminal("ut", 47.6062, -122.3321, 50.0, system_noise_temp_k=500.0)
         sc = Scenario("dl", "downlink", 19.7e9, 200e6, "RHCP", "ebn0_db", 6.0)
