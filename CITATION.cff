@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
 title: "OpenSatCom: Open-Source Satellite Communications Engineering Toolkit"
-version: 0.5.1
+version: 0.6.0
 date-released: 2026-08-11
 license: MIT
 url: "https://github.com/jman4162/opensatcom"

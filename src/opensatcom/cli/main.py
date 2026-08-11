@@ -29,9 +29,26 @@ def build_parser() -> argparse.ArgumentParser:
         prog="opensatcom",
         description="Open-source satellite communications engineering toolkit",
     )
-    parser.add_argument("--version", action="version", version="%(prog)s 0.5.0")
+    try:
+        from importlib.metadata import version as _pkg_version
+
+        _version = _pkg_version("opensatcom")
+    except Exception:  # editable/source tree without metadata
+        _version = "unknown"
+    parser.add_argument("--version", action="version", version=f"%(prog)s {_version}")
 
     sub = parser.add_subparsers(dest="command")
+
+    # opensatcom mcp serve
+    mcp_parser = sub.add_parser("mcp", help="MCP server commands (install the 'mcp' extra)")
+    mcp_sub = mcp_parser.add_subparsers(dest="mcp_command")
+    mcp_serve = mcp_sub.add_parser("serve", help="Expose the link and trade tools to MCP agents")
+    mcp_serve.add_argument(
+        "--transport",
+        choices=["stdio", "http"],
+        default="stdio",
+        help="Transport mode",
+    )
 
     # opensatcom run
     run_parser = sub.add_parser("run", help="Snapshot link evaluation")
@@ -107,22 +124,29 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     engine = DefaultLinkEngine()
     out = engine.evaluate_snapshot(
-        elev_deg=elev_deg, az_deg=0.0, range_m=range_m,
-        inputs=link_inputs, cond=PropagationConditions(),
+        elev_deg=elev_deg,
+        az_deg=0.0,
+        range_m=range_m,
+        inputs=link_inputs,
+        cond=PropagationConditions(),
     )
 
     # Save artifacts
     ctx = RunContext(output_dir=cfg.project.output_dir, run_id=cfg.project.name)
     ctx.save_config_snapshot(cfg.model_dump())
 
-    results_df = pd.DataFrame([{
-        "eirp_dbw": out.eirp_dbw,
-        "gt_dbk": out.gt_dbk,
-        "path_loss_db": out.path_loss_db,
-        "cn0_dbhz": out.cn0_dbhz,
-        "ebn0_db": out.ebn0_db,
-        "margin_db": out.margin_db,
-    }])
+    results_df = pd.DataFrame(
+        [
+            {
+                "eirp_dbw": out.eirp_dbw,
+                "gt_dbk": out.gt_dbk,
+                "path_loss_db": out.path_loss_db,
+                "cn0_dbhz": out.cn0_dbhz,
+                "ebn0_db": out.ebn0_db,
+                "margin_db": out.margin_db,
+            }
+        ]
+    )
     ctx.save_results_parquet(results_df)
 
     if out.breakdown:
@@ -186,9 +210,7 @@ def cmd_mission(args: argparse.Namespace) -> None:
             gs = link_inputs.rx_terminal
 
             provider = SGP4TrajectoryProvider(tle1, tle2, gs)
-            traj, doppler_arr = provider.compute_pass(
-                t0, t1, dt, f_hz=link_inputs.scenario.freq_hz
-            )
+            traj, doppler_arr = provider.compute_pass(t0, t1, dt, f_hz=link_inputs.scenario.freq_hz)
         except ImportError:
             import warnings
 
@@ -197,9 +219,12 @@ def cmd_mission(args: argparse.Namespace) -> None:
                 "Install with: pip install 'opensatcom[orbit]'",
                 stacklevel=2,
             )
-            traj, doppler_arr = _synthetic_trajectory(
-                t0, t1, dt, link_inputs.rx_terminal.alt_m, link_inputs.tx_terminal.alt_m
-            ), None
+            traj, doppler_arr = (
+                _synthetic_trajectory(
+                    t0, t1, dt, link_inputs.rx_terminal.alt_m, link_inputs.tx_terminal.alt_m
+                ),
+                None,
+            )
     else:
         # Synthetic elevation sweep (default)
         traj = _synthetic_trajectory(
@@ -258,7 +283,11 @@ def cmd_mission(args: argparse.Namespace) -> None:
 
 
 def _synthetic_trajectory(
-    t0: float, t1: float, dt: float, rx_alt_m: float, tx_alt_m: float,
+    t0: float,
+    t1: float,
+    dt: float,
+    rx_alt_m: float,
+    tx_alt_m: float,
 ) -> PrecomputedTrajectory:
     """Generate a synthetic elevation sweep trajectory.
 
@@ -287,10 +316,12 @@ def _synthetic_trajectory(
 
     n_steps = int((t1 - t0) / dt)
     times = np.linspace(t0, t1, n_steps)
-    elev = np.concatenate([
-        np.linspace(5.0, 80.0, n_steps // 2),
-        np.linspace(80.0, 5.0, n_steps - n_steps // 2),
-    ])
+    elev = np.concatenate(
+        [
+            np.linspace(5.0, 80.0, n_steps // 2),
+            np.linspace(80.0, 5.0, n_steps - n_steps // 2),
+        ]
+    )
     az = np.zeros(n_steps)
     range_arr = np.array([slant_range_m(rx_alt_m, tx_alt_m, e) for e in elev])
 
@@ -340,8 +371,12 @@ def cmd_beammap(args: argparse.Namespace) -> None:
     )
 
     beam_map = compute_beam_map(
-        beamset, grid_az, grid_el,
-        rx_antenna, rx_terminal, range_m,
+        beamset,
+        grid_az,
+        grid_el,
+        rx_antenna,
+        rx_terminal,
+        range_m,
         PropagationConditions(),
         beam_selection=cfg.payload.beam_selection,
     )
@@ -352,7 +387,8 @@ def cmd_beammap(args: argparse.Namespace) -> None:
     ctx.save_beammap_parquet(beam_map.to_dataframe())
 
     render_beammap_report(
-        beam_map, cfg.model_dump(),
+        beam_map,
+        cfg.model_dump(),
         ctx.run_dir / "report.html",
         plots_dir=ctx.plots_dir,
     )
@@ -399,13 +435,9 @@ def cmd_report(args: argparse.Namespace) -> None:
             summary=summary,
             times_s=df["time_s"].to_numpy(),
             margin_db=df["margin_db"].to_numpy(),
-            elev_deg=(
-                df["elev_deg"].to_numpy() if "elev_deg" in df.columns
-                else np.zeros(len(df))
-            ),
+            elev_deg=(df["elev_deg"].to_numpy() if "elev_deg" in df.columns else np.zeros(len(df))),
             outages_mask=(
-                df["outage"].to_numpy() if "outage" in df.columns
-                else np.zeros(len(df), dtype=bool)
+                df["outage"].to_numpy() if "outage" in df.columns else np.zeros(len(df), dtype=bool)
             ),
             config={},
             output_path=out_path,
@@ -567,8 +599,10 @@ def cmd_sensitivity(args: argparse.Namespace) -> None:
     results_df = runner.run(cases_df, parallel=False)
 
     if metric not in results_df.columns:
-        print(f"Error: metric '{metric}' not found in results. "
-              f"Available: {list(results_df.columns)}", file=sys.stderr)
+        print(
+            f"Error: metric '{metric}' not found in results. Available: {list(results_df.columns)}",
+            file=sys.stderr,
+        )
         sys.exit(2)
 
     import numpy as np
@@ -585,19 +619,44 @@ def cmd_sensitivity(args: argparse.Namespace) -> None:
 
     print(f"\nSobol indices for '{metric}':")
     print(f"  {'Parameter':<25} {'S1':>8} {'ST':>8}")
-    print(f"  {'-'*25} {'-'*8} {'-'*8}")
+    print(f"  {'-' * 25} {'-' * 8} {'-' * 8}")
     for i, name in enumerate(sobol.param_names):
         print(f"  {name:<25} {sobol.S1[i]:>8.4f} {sobol.ST[i]:>8.4f}")
 
     # Generate plot
     fig = plot_sensitivity_bar(
-        sobol.param_names, sobol.S1, sobol.ST,
-        sobol.S1_conf, sobol.ST_conf,
+        sobol.param_names,
+        sobol.S1,
+        sobol.ST,
+        sobol.S1_conf,
+        sobol.ST_conf,
         metric_name=metric,
     )
     plot_path = config_path.parent / "sensitivity.html"
     fig.write_html(str(plot_path))
     print(f"\nSensitivity plot saved to: {plot_path}")
+
+
+def cmd_mcp(args: argparse.Namespace) -> None:
+    """Start the MCP server (mcp serve).
+
+    Parameters
+    ----------
+    args : argparse.Namespace
+        Parsed CLI arguments with ``mcp_command`` and ``transport``.
+    """
+    if getattr(args, "mcp_command", None) != "serve":
+        print("usage: opensatcom mcp serve [--transport {stdio,http}]", file=sys.stderr)
+        sys.exit(2)
+
+    from opensatcom.mcp.server import run_server
+
+    transport = args.transport
+    if transport == "http":
+        # The SDK's name for the HTTP transport; users should not have to know it.
+        transport = "streamable-http"
+    print(f"[opensatcom mcp serve] Starting MCP server (transport={transport})")
+    run_server(transport=transport)
 
 
 def main() -> None:
@@ -610,6 +669,7 @@ def main() -> None:
         sys.exit(0)
 
     dispatch = {
+        "mcp": cmd_mcp,
         "run": cmd_run,
         "mission": cmd_mission,
         "beammap": cmd_beammap,

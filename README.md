@@ -147,6 +147,25 @@ mypy src/opensatcom/          # Type check
 4. Ensure all tests pass (`pytest tests/`)
 5. Submit a pull request
 
+## MCP server
+
+Expose the link and trade tools to MCP-compatible agents (install the `mcp` extra):
+
+```bash
+pip install "opensatcom[mcp]"
+opensatcom mcp serve
+```
+
+Client configuration:
+
+```json
+{"mcpServers": {"opensatcom": {"command": "opensatcom", "args": ["mcp", "serve"]}}}
+```
+
+Six tools: `link_validate_config`, `link_snapshot`, `trade_doe`, `trade_batch`,
+`trade_pareto`, `report_render_snapshot`. The surface follows the family convention in
+[APAB's mcp-conventions.md](https://github.com/jman4162/agentic-phased-array-builder/blob/main/docs/mcp-conventions.md).
+
 ## Citation
 
 If you use OpenSatCom in your research or publications, please cite:
@@ -158,7 +177,7 @@ If you use OpenSatCom in your research or publications, please cite:
   year         = {2026},
   publisher    = {GitHub},
   url          = {https://github.com/jman4162/opensatcom},
-  version      = {0.5.1},
+  version      = {0.6.0},
   license      = {MIT}
 }
 ```
