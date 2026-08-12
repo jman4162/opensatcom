@@ -8,7 +8,6 @@ import pytest
 from opensatcom.antenna.edgefem_loader import (
     CouplingData,
     load_npz_artifact,
-    load_touchstone_coupling,
 )
 
 FIXTURE_PATH = Path(__file__).parent.parent / "fixtures" / "synthetic_coupling.npz"
@@ -53,40 +52,3 @@ class TestLoadNpzArtifact:
         np.savez(path, coupling_matrix=np.eye(2))
         with pytest.raises(ValueError, match="Missing required"):
             load_npz_artifact(path)
-
-
-class TestLoadTouchstoneCoupling:
-    def test_parse_s2p_ma_format(self, tmp_path: Path) -> None:
-        """Parse a minimal 2-port Touchstone file in MA format."""
-        content = """! 2-port S-parameters
-# GHz S MA R 50
-10.0  0.1 45.0  0.8 -10.0  0.8 -10.0  0.1 45.0
-"""
-        path = tmp_path / "test.s2p"
-        path.write_text(content)
-        s_matrix = load_touchstone_coupling(path)
-        assert s_matrix.shape == (2, 2)
-        assert np.iscomplexobj(s_matrix)
-        # S11 should be 0.1 at 45 degrees
-        assert abs(s_matrix[0, 0]) == pytest.approx(0.1, abs=0.001)
-
-    def test_parse_s2p_ri_format(self, tmp_path: Path) -> None:
-        """Parse a 2-port Touchstone file in RI format."""
-        content = """# GHz S RI R 50
-10.0  0.05 0.05  0.7 -0.1  0.7 -0.1  0.05 0.05
-"""
-        path = tmp_path / "test.s2p"
-        path.write_text(content)
-        s_matrix = load_touchstone_coupling(path)
-        assert s_matrix.shape == (2, 2)
-        assert s_matrix[0, 0] == pytest.approx(complex(0.05, 0.05), abs=0.001)
-
-    def test_missing_touchstone_file(self) -> None:
-        with pytest.raises(FileNotFoundError):
-            load_touchstone_coupling("/nonexistent.s2p")
-
-    def test_invalid_extension(self, tmp_path: Path) -> None:
-        path = tmp_path / "test.txt"
-        path.write_text("data")
-        with pytest.raises(ValueError, match="Not a Touchstone"):
-            load_touchstone_coupling(path)

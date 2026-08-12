@@ -244,3 +244,36 @@ class CouplingAwareAntenna:
         """
         data = load_npz_artifact(artifact_path)
         return cls(data, steering_az_deg, steering_el_deg)
+
+    @classmethod
+    def from_array_package(
+        cls,
+        json_path: str | Path,
+        patterns_csv_path: str | Path | None = None,
+        steering_az_deg: float = 0.0,
+        steering_el_deg: float = 0.0,
+        freq_hz: float | None = None,
+    ) -> CouplingAwareAntenna:
+        """Load an EdgeFEM ``ArrayPackage`` JSON and construct the antenna.
+
+        Parameters
+        ----------
+        json_path : str or Path
+            ``EdgeFEM_ArrayPackage`` JSON (S-matrices, positions).
+        patterns_csv_path : str or Path, optional
+            Companion embedded-patterns CSV; without it, element patterns
+            fall back to the loader's default.
+        steering_az_deg, steering_el_deg : float
+            Beam steering angles in degrees.
+        freq_hz : float, optional
+            Frequency to slice the S-matrices at (nearest match); defaults
+            to the loader's choice.
+        """
+        from opensatcom.antenna.edgefem_json_loader import load_array_package
+
+        data = load_array_package(
+            json_path,
+            patterns_csv_path=patterns_csv_path,
+            freq_hz=freq_hz,
+        )
+        return cls(data, steering_az_deg, steering_el_deg)

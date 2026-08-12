@@ -80,11 +80,20 @@ class PamAntennaConfig(BaseModel):
 
 
 class CouplingConfig(BaseModel):
-    """EdgeFEM mutual-coupling configuration."""
+    """EdgeFEM mutual-coupling configuration.
+
+    ``source`` selects the artifact format: ``"edgefem"`` loads the
+    ``.npz`` shape via ``CouplingAwareAntenna.from_npz``;
+    ``"edgefem_json"`` loads an ``EdgeFEM_ArrayPackage`` JSON (plus the
+    companion patterns CSV named by ``patterns_csv_path``) via
+    ``from_array_package``.
+    """
 
     enabled: bool = False
     source: str = "edgefem"
     artifact_path: str | None = None
+    #: Companion embedded-patterns CSV for source="edgefem_json".
+    patterns_csv_path: str | None = None
     metadata_path: str | None = None
     steering_az_deg: float = 0.0
     steering_el_deg: float = 0.0

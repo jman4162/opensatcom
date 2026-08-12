@@ -72,6 +72,18 @@ def _build_antenna(cfg: AntennaEndConfig) -> AntennaModel:
 
         if cfg.coupling.artifact_path is None:
             raise ValueError("coupling.artifact_path required when coupling enabled")
+        if cfg.coupling.source == "edgefem_json":
+            return CouplingAwareAntenna.from_array_package(
+                cfg.coupling.artifact_path,
+                patterns_csv_path=cfg.coupling.patterns_csv_path,
+                steering_az_deg=cfg.coupling.steering_az_deg,
+                steering_el_deg=cfg.coupling.steering_el_deg,
+            )
+        if cfg.coupling.source != "edgefem":
+            raise ValueError(
+                f"unknown coupling.source {cfg.coupling.source!r}; "
+                "expected 'edgefem' (npz) or 'edgefem_json' (ArrayPackage JSON)"
+            )
         return CouplingAwareAntenna.from_npz(
             cfg.coupling.artifact_path,
             steering_az_deg=cfg.coupling.steering_az_deg,

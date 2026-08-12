@@ -25,4 +25,3 @@ Antenna gain models implementing the [`AntennaModel`][opensatcom.core.protocols.
       members:
         - CouplingData
         - load_npz_artifact
-        - load_touchstone_coupling
