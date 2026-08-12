@@ -147,6 +147,14 @@ mypy src/opensatcom/          # Type check
 4. Ensure all tests pass (`pytest tests/`)
 5. Submit a pull request
 
+## Measured data
+
+opensatcom consumes simulated EdgeFEM artifacts (npz or ArrayPackage
+JSON via `coupling.source`). Measured datasets enter the ecosystem
+through the family's [measurement artifact contract](https://github.com/jman4162/agentic-phased-array-builder/blob/main/docs/measurement-contract.md)
+(provenance sidecars, scikit-rf or format-complete readers); this repo
+deliberately stays dependency-light as the independent cross-check.
+
 ## MCP server
 
 Expose the link and trade tools to MCP-compatible agents (install the `mcp` extra):
