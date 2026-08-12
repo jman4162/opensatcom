@@ -655,7 +655,9 @@ def cmd_mcp(args: argparse.Namespace) -> None:
     if transport == "http":
         # The SDK's name for the HTTP transport; users should not have to know it.
         transport = "streamable-http"
-    print(f"[opensatcom mcp serve] Starting MCP server (transport={transport})")
+    # stderr, never stdout: on the stdio transport, stdout carries the
+    # JSON-RPC stream and a banner there corrupts it.
+    print(f"[opensatcom mcp serve] Starting MCP server (transport={transport})", file=sys.stderr)
     run_server(transport=transport)
 
 
