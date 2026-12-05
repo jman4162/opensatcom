@@ -156,13 +156,13 @@ class ACMPolicy(Protocol):
     optionally with hysteresis to prevent rapid switching.
     """
 
-    def select_modcod(self, ebn0_db: float, t_s: float) -> ModCod:
-        """Select a ModCod for the current Eb/N0 and time.
+    def select_modcod(self, esn0_db: float, t_s: float) -> ModCod:
+        """Select a ModCod for the current Es/N0 and time.
 
         Parameters
         ----------
-        ebn0_db : float
-            Current Eb/N0 in dB.
+        esn0_db : float
+            Current Es/N0 (energy per transmitted symbol) in dB.
         t_s : float
             Current simulation time in seconds.
 

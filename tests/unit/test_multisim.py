@@ -194,3 +194,46 @@ class TestMultiSatWorldSim:
         # Should handover when sat1 disappears and sat2 appears
         assert out.n_handovers >= 1
         assert len(out.handover_times_s) == out.n_handovers
+
+
+class TestMultiSatModemAndTimeGrid:
+    def _modem_inputs(self, basic_link_inputs: LinkInputs) -> LinkInputs:
+        from dataclasses import replace
+
+        from opensatcom.modem import (
+            HysteresisACMPolicy,
+            ModemModel,
+            get_dvbs2_modcod_table,
+            get_dvbs2_performance_curves,
+        )
+
+        modcods = get_dvbs2_modcod_table()
+        curves = get_dvbs2_performance_curves()
+        acm = HysteresisACMPolicy(modcods, curves, 1e-7)
+        return replace(basic_link_inputs, modem=ModemModel(modcods, curves, 1e-7, acm))
+
+    def test_selected_modcod_reported_for_serving_link(
+        self, basic_link_inputs: LinkInputs
+    ) -> None:
+        li = self._modem_inputs(basic_link_inputs)
+        trajs = {
+            "A": _make_traj(20, 5.0, 80.0, 550e3, 1500e3),
+            "B": _make_traj(20, 5.0, 40.0, 900e3, 1800e3),
+        }
+        out = MultiSatWorldSim().run(
+            li, trajs, OpsPolicy(min_elevation_deg=10.0),
+            StaticEnvironmentProvider(PropagationConditions()),
+        )
+        mods = out.base.selected_modcod
+        assert mods is not None and len(mods) == 20
+        visible = ~out.base.outages_mask
+        assert all(m for m, v in zip(mods, visible, strict=True) if v)
+
+    def test_mismatched_time_grids_rejected(self, basic_link_inputs: LinkInputs) -> None:
+        a = _make_traj(20, 5.0, 80.0, 550e3, 1500e3)
+        b = _make_traj(10, 5.0, 80.0, 550e3, 1500e3)
+        with pytest.raises(ValueError, match="time grid"):
+            MultiSatWorldSim().run(
+                basic_link_inputs, {"A": a, "B": b}, OpsPolicy(),
+                StaticEnvironmentProvider(PropagationConditions()),
+            )

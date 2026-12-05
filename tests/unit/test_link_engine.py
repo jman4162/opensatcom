@@ -67,7 +67,7 @@ class TestDefaultLinkEngine:
             "gaseous_absorption_db", "scintillation_db",
             "total_path_loss_db", "polarization_loss_db",
             "rx_antenna_gain_dbi", "rx_system_temp_k", "gt_dbk",
-            "cn0_dbhz", "ebn0_db", "margin_db",
+            "cn0_dbhz", "data_rate_bps", "ebn0_db", "margin_db",
         }
         assert set(out.breakdown.keys()) == expected_keys
 

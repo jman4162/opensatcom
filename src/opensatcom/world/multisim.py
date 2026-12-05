@@ -98,10 +98,18 @@ class MultiSatWorldSim:
         sat_ids = list(trajectories.keys())
         n_sats = len(sat_ids)
 
-        # Use first trajectory to determine time grid
+        # All trajectories must share one time grid: step i of every
+        # satellite is the same instant.
         first_traj = trajectories[sat_ids[0]]
         times_s = first_traj.pass_data.times_s
         n_steps = len(times_s)
+        for sat_id in sat_ids[1:]:
+            other = trajectories[sat_id].pass_data.times_s
+            if len(other) != n_steps or not np.allclose(other, times_s, rtol=0.0, atol=1e-9):
+                raise ValueError(
+                    f"Trajectory '{sat_id}' does not share the time grid of "
+                    f"'{sat_ids[0]}'; resample all trajectories onto common times"
+                )
 
         # Set up handover policy
         policy = self._policy or HandoverPolicy(
@@ -136,6 +144,8 @@ class MultiSatWorldSim:
                 cond = env.conditions(
                     t, link_inputs.tx_terminal, link_inputs.rx_terminal
                 )
+                # Stateless snapshot (t_s=None): candidates do not touch the
+                # serving link's ACM state.
                 out = self._engine.evaluate_snapshot(
                     elev, az, rng, link_inputs, cond
                 )
@@ -150,8 +160,14 @@ class MultiSatWorldSim:
         selected_ranges = np.zeros(n_steps)
         outages = np.zeros(n_steps, dtype=bool)
         selected_sat_ids: list[str] = []
+        selected_modcods: list[str] = []
         handover_times: list[float] = []
         decisions: list[HandoverDecision] = []
+
+        # The serving link runs the stateful ACM over time.
+        modem = link_inputs.modem
+        if modem is not None and hasattr(modem, "reset"):
+            modem.reset()
 
         for i in range(n_steps):
             t = float(times_s[i])
@@ -175,10 +191,27 @@ class MultiSatWorldSim:
                 outages[i] = True
                 selected_margins[i] = float("nan")
                 selected_throughputs[i] = 0.0
+                selected_modcods.append("")
             else:
                 margin = all_margins[s_idx, i]
+                throughput = all_throughputs[s_idx, i]
+                if modem is not None:
+                    spd = trajectories[sat_ids[s_idx]].pass_data
+                    serving = self._engine.evaluate_snapshot(
+                        float(spd.elev_deg[i]),
+                        float(spd.az_deg[i]),
+                        float(spd.range_m[i]),
+                        link_inputs,
+                        env.conditions(t, link_inputs.tx_terminal, link_inputs.rx_terminal),
+                        t_s=t,
+                    )
+                    margin = serving.margin_db
+                    throughput = serving.throughput_mbps or 0.0
+                    selected_modcods.append(serving.selected_modcod or "")
+                else:
+                    selected_modcods.append("")
                 selected_margins[i] = margin
-                selected_throughputs[i] = all_throughputs[s_idx, i]
+                selected_throughputs[i] = throughput
                 if margin < 0:
                     outages[i] = True
 
@@ -231,7 +264,7 @@ class MultiSatWorldSim:
             throughput_mbps=(
                 selected_throughputs if link_inputs.modem is not None else None
             ),
-            selected_modcod=None,
+            selected_modcod=selected_modcods if modem is not None else None,
             outages_mask=outages,
             summary=summary,
         )

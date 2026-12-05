@@ -71,6 +71,10 @@ class SimpleWorldSim:
         modcod_names: list[str] = []
         breakdown_ts: dict[str, np.ndarray] = {}
 
+        # Each run replays its own time series: start the ACM afresh.
+        if link_inputs.modem is not None and hasattr(link_inputs.modem, "reset"):
+            link_inputs.modem.reset()
+
         for i in range(n_steps):
             elev = float(pd.elev_deg[i])
             az = float(pd.az_deg[i])
@@ -86,7 +90,7 @@ class SimpleWorldSim:
                 continue
 
             cond = env.conditions(t, link_inputs.tx_terminal, link_inputs.rx_terminal)
-            out = self._engine.evaluate_snapshot(elev, az, rng, link_inputs, cond)
+            out = self._engine.evaluate_snapshot(elev, az, rng, link_inputs, cond, t_s=t)
 
             margins[i] = out.margin_db
             if out.margin_db < 0:
@@ -97,14 +101,7 @@ class SimpleWorldSim:
             else:
                 throughputs[i] = 0.0
 
-            if out.breakdown is not None:
-                modcod_names.append(
-                    out.breakdown.get("selected_modcod", "")  # type: ignore[arg-type]
-                    if "selected_modcod" in out.breakdown
-                    else ""
-                )
-            else:
-                modcod_names.append("")
+            modcod_names.append(out.selected_modcod or "")
 
             # Collect breakdown time-series
             if out.breakdown is not None:

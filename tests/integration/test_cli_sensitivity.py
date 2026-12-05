@@ -1,6 +1,7 @@
 """Integration test: CLI sensitivity command."""
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -66,7 +67,7 @@ class TestCLISensitivity:
                 yaml.dump(config, f)
 
             result = subprocess.run(
-                ["opensatcom", "sensitivity", str(config_path),
+                [sys.executable, "-m", "opensatcom.cli", "sensitivity", str(config_path),
                  "--metric", "margin_db", "-n", "32"],
                 capture_output=True, text=True, timeout=120,
             )

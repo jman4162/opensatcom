@@ -135,6 +135,16 @@ class ModCod:
     pilot_overhead: float = 0.0
     impl_margin_db: float = 0.0
 
+    def info_bits_per_symbol(self) -> float:
+        """Information bits carried per transmitted symbol.
+
+        Returns
+        -------
+        float
+            ``bits_per_symbol * code_rate * (1 - pilot_overhead)``.
+        """
+        return self.bits_per_symbol * self.code_rate * (1.0 - self.pilot_overhead)
+
     def net_spectral_eff_bps_per_hz(self) -> float:
         """Net spectral efficiency accounting for rolloff, pilots, and coding.
 
@@ -269,6 +279,8 @@ class LinkOutputs:
     breakdown : dict or None
         Itemised link budget breakdown (keys are parameter names,
         values in dB or dBW).
+    selected_modcod : str or None
+        Name of the ModCod the modem selected (when modem is enabled).
     """
 
     eirp_dbw: float
@@ -281,6 +293,7 @@ class LinkOutputs:
     interference_dbw: float | None = None
     sinr_db: float | None = None
     breakdown: dict[str, float] | None = None
+    selected_modcod: str | None = None
 
 
 @dataclass(frozen=True)

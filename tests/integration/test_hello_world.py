@@ -41,7 +41,7 @@ class TestHelloWorld:
 
         # Should have complete breakdown
         assert out.breakdown is not None
-        assert len(out.breakdown) == 16
+        assert len(out.breakdown) == 17
 
     def test_hello_world_imports(self) -> None:
         """Verify all imports from spec Hello World work."""

@@ -1,6 +1,7 @@
 """Integration test: CLI run command produces artifacts."""
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -50,7 +51,7 @@ class TestCLIRun:
                 yaml.dump(config, f)
 
             result = subprocess.run(
-                ["opensatcom", "run", str(config_path)],
+                [sys.executable, "-m", "opensatcom.cli", "run", str(config_path)],
                 capture_output=True, text=True, timeout=30,
             )
 
@@ -87,7 +88,7 @@ class TestCLIRun:
                 yaml.dump(config, f)
 
             result = subprocess.run(
-                ["opensatcom", "run", str(config_path)],
+                [sys.executable, "-m", "opensatcom.cli", "run", str(config_path)],
                 capture_output=True, text=True, timeout=30,
             )
 

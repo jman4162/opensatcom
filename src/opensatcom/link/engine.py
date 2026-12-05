@@ -32,6 +32,7 @@ class DefaultLinkEngine:
         range_m: float,
         inputs: LinkInputs,
         cond: PropagationConditions,
+        t_s: float | None = None,
     ) -> LinkOutputs:
         """Evaluate a snapshot link budget.
 
@@ -49,6 +50,11 @@ class DefaultLinkEngine:
             RF chain, and optional modem).
         cond : PropagationConditions
             Environmental / atmospheric conditions.
+        t_s : float or None, optional
+            Simulation time in seconds. With a modem attached, a time stamp
+            routes ModCod selection through the stateful ACM policy
+            (hysteresis and hold time); None selects the most efficient
+            supported ModCod and leaves the policy's state alone.
 
         Returns
         -------
@@ -107,15 +113,23 @@ class DefaultLinkEngine:
         # 8. C/N0 = EIRP - path_loss - pol_loss + G/T - k_boltzmann
         cn0_dbhz = eirp_dbw - path_loss_db - pol_loss_db + gt_dbk - BOLTZMANN_DBW_PER_K_HZ
 
-        # 9. Eb/N0 = C/N0 - 10*log10(Rb)
+        # 9. Modem: ModCod selection on Es/N0, then Eb/N0 at the
+        #    selected ModCod's information rate. One selection per snapshot.
         data_rate_bps = sc.bandwidth_hz
+        throughput_mbps: float | None = None
+        selected_modcod: str | None = None
+        modem_breakdown: dict[str, float] = {}
         if inputs.modem is not None:
-            modem_result = inputs.modem.throughput_mbps(
-                cn0_dbhz - lin_to_db10(sc.bandwidth_hz),
-                sc.bandwidth_hz,
-                0.0,
-            )
-            data_rate_bps = modem_result["spectral_eff_bps_per_hz"] * sc.bandwidth_hz
+            modem_result = inputs.modem.evaluate(cn0_dbhz, sc.bandwidth_hz, t_s)
+            data_rate_bps = float(modem_result["info_rate_bps"])
+            throughput_mbps = float(modem_result["throughput_mbps"])
+            selected_modcod = str(modem_result["selected_modcod"])
+            modem_breakdown = {
+                "esn0_db": float(modem_result["esn0_db"]),
+                "esn0_margin_db": float(modem_result["esn0_margin_db"]),
+                "bler_est": float(modem_result["bler_est"]),
+                "throughput_mbps": throughput_mbps,
+            }
 
         ebn0_db = cn0_dbhz - lin_to_db10(data_rate_bps)
 
@@ -126,14 +140,6 @@ class DefaultLinkEngine:
             margin_db = cn0_dbhz - sc.required_value
         else:
             margin_db = ebn0_db - sc.required_value
-
-        # 11. Throughput (if modem present)
-        throughput_mbps: float | None = None
-        if inputs.modem is not None:
-            modem_result = inputs.modem.throughput_mbps(
-                ebn0_db, sc.bandwidth_hz, 0.0
-            )
-            throughput_mbps = modem_result["throughput_mbps"]
 
         # 12. Itemized breakdown dict
         breakdown: dict[str, float] = {
@@ -151,8 +157,10 @@ class DefaultLinkEngine:
             "rx_system_temp_k": tsys_k,
             "gt_dbk": gt_dbk,
             "cn0_dbhz": cn0_dbhz,
+            "data_rate_bps": data_rate_bps,
             "ebn0_db": ebn0_db,
             "margin_db": margin_db,
+            **modem_breakdown,
         }
 
         return LinkOutputs(
@@ -164,4 +172,5 @@ class DefaultLinkEngine:
             margin_db=margin_db,
             throughput_mbps=throughput_mbps,
             breakdown=breakdown,
+            selected_modcod=selected_modcod,
         )
