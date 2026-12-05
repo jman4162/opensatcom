@@ -54,11 +54,11 @@ class TestCouplingAwareAntenna:
         assert gains[0] >= gains[-1]
 
     def test_coupling_reduces_gain(self) -> None:
-        """Coupling correction should change gain vs uncoupled baseline."""
+        """With isolated patterns, coupling costs the active mismatch loss."""
         data = _make_coupling_data()
 
         # With coupling
-        ant_coupled = CouplingAwareAntenna(data)
+        ant_coupled = CouplingAwareAntenna(data, pattern_kind="isolated")
         theta = np.array([0.0])
         phi = np.array([0.0])
         g_coupled = ant_coupled.gain_dbi(theta, phi, 10e9)[0]
@@ -72,11 +72,11 @@ class TestCouplingAwareAntenna:
             freq_hz=data.freq_hz,
             array_positions_m=data.array_positions_m,
         )
-        ant_uncoupled = CouplingAwareAntenna(data_no_coupling)
+        ant_uncoupled = CouplingAwareAntenna(data_no_coupling, pattern_kind="isolated")
         g_uncoupled = ant_uncoupled.gain_dbi(theta, phi, 10e9)[0]
 
-        # Gains should differ due to coupling correction
-        assert g_coupled != pytest.approx(g_uncoupled, abs=0.01)
+        assert g_coupled == pytest.approx(g_uncoupled - ant_coupled.mismatch_loss_db, abs=1e-9)
+        assert ant_coupled.mismatch_loss_db > 0.01
 
     def test_eirp_dbw(self) -> None:
         from opensatcom.core.units import w_to_dbw

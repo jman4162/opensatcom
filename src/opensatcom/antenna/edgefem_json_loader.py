@@ -10,8 +10,11 @@ Contract terms, pinned by the vendored golden fixture from EdgeFEM's
 
 - ``format`` / ``version`` are the handshake; unknown values are an error.
 - S-matrix entries are ``[re, im]`` pairs; scattering parameters at the stated
-  reference impedance. Consumers building a coupling correction use the
-  ``(I + S)^-1`` form (see :class:`CouplingAwareAntenna`).
+  reference impedance. :class:`CouplingAwareAntenna` uses them for the active
+  reflection coefficients and the port mismatch; the embedded patterns
+  already contain the coupling. (EdgeFEM's contract text suggests an
+  ``(I + S)^-1`` correction; that is a decoupling network, not a coupling
+  model, and is not applied.)
 - Positions are metres, 3-vectors; the loader keeps all three columns.
 - Pattern CSV: ``port_index, theta_deg, phi0_mag, phi0_phase_deg, phi90_mag,
   phi90_phase_deg``; theta from the array normal in degrees; magnitudes are

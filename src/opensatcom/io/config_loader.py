@@ -97,6 +97,11 @@ class CouplingConfig(BaseModel):
     metadata_path: str | None = None
     steering_az_deg: float = 0.0
     steering_el_deg: float = 0.0
+    #: "embedded" (EdgeFEM's export: coupling already in the patterns) or
+    #: "isolated" (lone-element patterns; active mismatch is applied).
+    pattern_kind: str = "embedded"
+    #: Frequency to take from a multi-frequency ArrayPackage (nearest).
+    freq_hz: float | None = None
 
 
 class AntennaEndConfig(BaseModel):

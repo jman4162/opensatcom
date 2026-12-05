@@ -78,6 +78,8 @@ def _build_antenna(cfg: AntennaEndConfig) -> AntennaModel:
                 patterns_csv_path=cfg.coupling.patterns_csv_path,
                 steering_az_deg=cfg.coupling.steering_az_deg,
                 steering_el_deg=cfg.coupling.steering_el_deg,
+                freq_hz=cfg.coupling.freq_hz,
+                pattern_kind=cfg.coupling.pattern_kind,
             )
         if cfg.coupling.source != "edgefem":
             raise ValueError(
@@ -88,6 +90,7 @@ def _build_antenna(cfg: AntennaEndConfig) -> AntennaModel:
             cfg.coupling.artifact_path,
             steering_az_deg=cfg.coupling.steering_az_deg,
             steering_el_deg=cfg.coupling.steering_el_deg,
+            pattern_kind=cfg.coupling.pattern_kind,
         )
 
     if cfg.model == "pam" and cfg.pam is not None:

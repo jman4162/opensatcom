@@ -104,20 +104,26 @@ class TestCouplingAwareAntennaEndToEnd:
         # cosine-like elements.
         assert gains[0] > gains[2]
 
-    def test_coupling_correction_is_i_plus_s_inverse(self):
-        """Hand-computable 2-port pin of the (I + S)^-1 convention."""
+    def test_embedded_patterns_get_no_coupling_matrix(self):
+        """Hand-computable 2-port pin: embedded patterns are superposed as they are.
+
+        Earlier versions applied (I + S)^-1 here, counting the coupling that
+        embedded patterns already contain a second time.
+        """
         s = np.array([[0.1 + 0.0j, 0.05 + 0.0j], [0.05 + 0.0j, 0.1 + 0.0j]])
-        data = CouplingData(
-            coupling_matrix=s,
+        kwargs = dict(
             element_patterns=np.ones((2, 3, 3), dtype=complex),
             theta_grid_deg=np.array([-45.0, 0.0, 45.0]),
             phi_grid_deg=np.array([0.0, 90.0, 180.0]),
             freq_hz=10e9,
             array_positions_m=np.array([[0.0, 0.0], [0.015, 0.0]]),
         )
-        ant = CouplingAwareAntenna(data)
-        expected = np.linalg.inv(np.eye(2) + s)
-        np.testing.assert_allclose(ant._coupling_correction, expected, atol=1e-12)
+        ant = CouplingAwareAntenna(CouplingData(coupling_matrix=s, **kwargs))
+        g = ant.gain_dbi(np.array([0.0]), np.array([0.0]), 10e9)[0]
+        # |w1 + w2|^2 / (|w1|^2 + |w2|^2) = 2, times the port efficiency 1 - 0.1^2.
+        assert g == pytest.approx(10.0 * np.log10(2.0 * (1.0 - 0.01)), abs=1e-12)
+        # The active reflection at broadside is S11 + S12 at each port.
+        np.testing.assert_allclose(ant.active_reflection, [0.15, 0.15], atol=1e-12)
 
 
 class TestAngleConvention:
