@@ -249,7 +249,10 @@ class RainAttenuationP618:
     polarization tilt), the rain height P.839-2's latitude formula, and the
     0.01 % fade is scaled to ``p = 100 (1 - availability)`` % with P.618-13
     step 10. The method is valid for 0.001 % <= p <= 5 %; outside that
-    range ``p`` is clamped (with a warning).
+    range ``p`` is clamped (with a warning). The step-10 scaling is used as
+    written: when the 0.01 % fade exceeds about 90 dB (low elevation near
+    the equator at Ka band and above) its exponent turns negative below
+    p = 0.01 %, so a stricter target there gives a slightly smaller fade.
 
     Each input can be set on the constructor (defaults) or on the
     :class:`~opensatcom.core.models.PropagationConditions` passed per call,

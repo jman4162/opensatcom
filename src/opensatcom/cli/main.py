@@ -96,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     # opensatcom report
     report_parser = sub.add_parser("report", help="Generate report from results")
     report_parser.add_argument("results", help="Path to results parquet file")
-    report_parser.add_argument("--format", default="html", choices=["html", "pdf"])
+    report_parser.add_argument("--format", default="html", choices=["html"])
 
     # opensatcom pareto
     pareto_parser = sub.add_parser("pareto", help="Pareto extraction from results")
@@ -450,10 +450,28 @@ def cmd_report(args: argparse.Namespace) -> None:
         from opensatcom.reports.mission import render_mission_report
 
         out_path = results_path.with_suffix(".html")
-        summary = {
-            "margin_db_mean": float(df["margin_db"].mean()),
-            "margin_db_min": float(df["margin_db"].min()),
-        }
+        summary: dict[str, float]
+        if {"visible", "outage"} <= set(df.columns):
+            from opensatcom.world.sim import summarize_service
+
+            visible = df["visible"].to_numpy(dtype=bool)
+            throughput = (
+                df["throughput_mbps"].to_numpy(dtype=float)
+                if "throughput_mbps" in df.columns
+                else np.zeros(len(df))
+            )
+            summary = summarize_service(
+                df["time_s"].to_numpy(dtype=float),
+                visible,
+                df["outage"].to_numpy(dtype=bool),
+                df["margin_db"].to_numpy(dtype=float),
+                throughput,
+            )
+        else:  # results written before the visibility column existed
+            summary = {
+                "margin_db_mean": float(df["margin_db"].mean()),
+                "margin_db_min": float(df["margin_db"].min()),
+            }
         doppler = df["doppler_hz"].to_numpy() if "doppler_hz" in df.columns else None
         render_mission_report(
             summary=summary,

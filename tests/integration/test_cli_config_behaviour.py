@@ -13,7 +13,14 @@ import pandas as pd
 import pytest
 import yaml
 
-from opensatcom.cli.main import cmd_batch, cmd_doe, cmd_mission, cmd_report, cmd_run
+from opensatcom.cli.main import (
+    build_parser,
+    cmd_batch,
+    cmd_doe,
+    cmd_mission,
+    cmd_report,
+    cmd_run,
+)
 from opensatcom.core.constants import EARTH_RADIUS_M
 
 BASE: dict[str, Any] = {
@@ -141,7 +148,6 @@ class TestMissionSwitches:
         assert not list((run_dir / "plots").glob("*.png"))
         assert "data:image/png" not in (run_dir / "report.html").read_text()
 
-
     def test_mission_results_record_visibility_and_throughput(self, tmp_path: Path) -> None:
         cfg = {**BASE, "world": {"t1_s": 30.0}, "modem": {"enabled": True}}
         cmd_mission(argparse.Namespace(config=str(_write(tmp_path, cfg))))
@@ -190,3 +196,29 @@ class TestDoeAndBatch:
         expected = 10.0 * df["tx_power_w"].map(math.log10) + 30.0 - 2.0
         pd.testing.assert_series_equal(df["eirp_dbw"], expected, check_names=False)
         assert {"elev_deg", "range_m"} <= set(df.columns)
+
+
+@pytest.mark.integration
+class TestReportCommand:
+    def test_mission_report_keeps_visibility_apart_from_outage(self, tmp_path: Path) -> None:
+        cfg = {**BASE, "world": {"t1_s": 30.0}, "modem": {"enabled": True}}
+        cmd_mission(argparse.Namespace(config=str(_write(tmp_path, cfg))))
+        (run_dir,) = (tmp_path / "runs").iterdir()
+        cmd_report(argparse.Namespace(results=str(run_dir / "results.parquet"), format="html"))
+        page = (run_dir / "results.html").read_text()
+        for key in ("visibility", "link_availability", "not_visible_seconds"):
+            assert f"<td>{key}</td>" in page
+
+    def test_pdf_is_not_offered(self) -> None:
+        with pytest.raises(SystemExit) as exc:
+            build_parser().parse_args(["report", "results.parquet", "--format", "pdf"])
+        assert exc.value.code == 2
+
+    def test_version_flag_reports_the_package_version(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import opensatcom
+
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["--version"])
+        assert capsys.readouterr().out.strip() == f"opensatcom {opensatcom.__version__}"

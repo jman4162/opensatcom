@@ -1,8 +1,9 @@
 """Golden tests for beam map / multi-beam interference computations.
 
-These tests freeze known-good values to catch regressions.
-If the interference math or antenna model changes, update the
-golden values after verifying correctness.
+The two-beam values are worked by hand in the docstring. The four-beam
+aggregates are regression pins over the same per-point arithmetic; if the
+interference math or antenna model changes, re-derive the two-beam case
+before updating them.
 """
 
 import numpy as np
@@ -36,9 +37,15 @@ _RANGE_M = 1200e3
 @pytest.mark.golden
 class TestBeamMapGolden:
     def test_2beam_midpoint_sinr(self) -> None:
-        """Frozen: 2 beams at (0,0) and (5,0), victim at (2.5,0).
+        """2 beams at (0,0) and (5,0), victim at (2.5,0), worked by hand.
 
-        Both beams have equal gain at the midpoint → SINR = 0 dB.
+        Each beam is 2.5 deg off axis: G = 35 - 12 (2.5/2)^2 = 16.25 dBi, so
+        EIRP = 20 + 16.25 = 36.25 dBW from either beam and C/I = 0 dB.
+        FSPL(19.7 GHz, 1200 km) = 179.92 dB, G/T = 35 - 10 log10(500) =
+        8.01 dB/K, so C/N0 = 36.25 - 179.92 + 8.01 + 228.60 = 92.94 dB-Hz
+        and C/N = 92.94 - 83.01 = 9.93 dB. C/(N+I) = -10 log10(10^-0.993 + 1)
+        = -0.42 dB, and the margin against Eb/N0 = 6 dB (bit rate = bandwidth)
+        is -6.42 dB.
         """
         ant0 = CosineRolloffAntenna(
             peak_gain_dbi=35.0, theta_3db_deg=2.0,
@@ -57,7 +64,6 @@ class TestBeamMapGolden:
             bs, "B0", 2.5, 0.0, _RANGE_M, _RX_ANT, _RX_TERM, PropagationConditions()
         )
 
-        # Frozen golden values
         assert result.sinr_db == pytest.approx(0.0, abs=0.01)
         assert result.cn0_dbhz == pytest.approx(92.94, abs=0.1)
         assert result.cnir_db == pytest.approx(-0.42, abs=0.1)
@@ -67,7 +73,7 @@ class TestBeamMapGolden:
         assert result.margin_db == pytest.approx(-6.42, abs=0.1)
 
     def test_4beam_capacity_map(self) -> None:
-        """Frozen: 4 beams in a square, 5x5 grid, aggregate metrics."""
+        """4 beams in a square, 5x5 grid: regression pins on the aggregates."""
         positions = [(0.0, 0.0), (5.0, 0.0), (0.0, 5.0), (5.0, 5.0)]
         beams = []
         for i, (az, el) in enumerate(positions):
@@ -85,7 +91,6 @@ class TestBeamMapGolden:
             bs, grid_az, grid_el, _RX_ANT, _RX_TERM, _RANGE_M, PropagationConditions()
         )
 
-        # Frozen golden values
         assert len(bm) == 25
         assert bm.sinr_db_mean == pytest.approx(31.08, abs=0.1)
         assert bm.sinr_db_min == pytest.approx(11.92, abs=0.1)

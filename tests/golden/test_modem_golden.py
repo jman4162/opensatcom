@@ -16,7 +16,7 @@ class TestModemGolden:
         assert curves["QPSK_1/2"].required_ebn0_db(1e-5) == pytest.approx(0.905, abs=0.002)
 
     def test_16apsk_34_throughput(self) -> None:
-        """Frozen: 16APSK 3/4 spectral efficiency and throughput at 36 MHz BW."""
+        """16APSK 3/4 at 36 MHz: 4 bits x 3/4 / (1 + 0.2 rolloff) = 2.5 b/s/Hz, 90 Mbps."""
         table = get_dvbs2_modcod_table()
         mc = next(m for m in table if m.name == "16APSK_3/4")
         spec_eff = mc.net_spectral_eff_bps_per_hz()

@@ -23,7 +23,7 @@ from opensatcom.propagation.fspl import FreeSpacePropagation
 @pytest.mark.golden
 class TestFSPLGolden:
     def test_fspl_19_7ghz_1200km(self) -> None:
-        """Frozen FSPL value at 19.7 GHz / 1200 km."""
+        """FSPL at 19.7 GHz / 1200 km: 20 log10(4 pi d f / c)."""
         f_hz = 19.7e9
         range_m = 1200e3
         expected_db = 20.0 * math.log10(
@@ -31,7 +31,6 @@ class TestFSPLGolden:
         )
         fspl = FreeSpacePropagation()
         result = fspl.total_path_loss_db(f_hz, 30.0, range_m, PropagationConditions())
-        # Frozen golden value: ~179.92 dB
         assert result == pytest.approx(expected_db, abs=0.01)
         assert result == pytest.approx(179.92, abs=0.1)
 
@@ -39,7 +38,7 @@ class TestFSPLGolden:
 @pytest.mark.golden
 class TestSnapshotGolden:
     def test_hello_world_snapshot(self) -> None:
-        """Frozen snapshot link budget matching spec Hello World.
+        """Snapshot link budget of the spec's Hello World, worked by hand.
 
         Pins the link budget with the Taylor -28 taper actually synthesized,
         which needs phased-array-modeling (the pam extra). Without it the
@@ -70,7 +69,7 @@ class TestSnapshotGolden:
             inputs=inputs, cond=PropagationConditions(),
         )
 
-        # Frozen golden values (computed analytically):
+        # Reference values (computed analytically):
         # TX power: 10*log10(200) ≈ 23.01 dBW
         # TX losses: 2.0 dB
         # TX gain: 10*log10(4*pi*64) - 1.18 taper loss ≈ 27.88 dBi

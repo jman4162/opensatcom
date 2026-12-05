@@ -15,14 +15,14 @@ Maps **antenna + RF chain + propagation + mission time-series** to **link margin
 ## Features
 
 - **Snapshot link budgets** — EIRP, G/T, C/N0, Eb/N0, margin in one call
-- **Composite propagation** — FSPL + ITU-R P.618 rain + P.676 gas + scintillation
+- **Composite propagation** — FSPL + ITU-R P.618-13 rain (P.838-3 coefficients) + P.676-10 Annex 2 gas + P.618 scintillation, combined per P.618 §2.5
 - **DVB-S2 modem** — 28 built-in ModCods, analytic BER curves, hysteresis ACM
-- **Multi-beam payload** — BeamSet, SINR/C(N+I) maps, interference modeling
-- **Mission simulation** — Tier 1 (single-sat), Tier 2 (multi-sat handover), Tier 3 (network traffic)
+- **Multi-beam payload** — BeamSet, C/I and C/(N+I) maps with frequency and polarization reuse
+- **Mission simulation** — Tier 1 (single-sat), Tier 2 (multi-sat handover), Tier 3 (network traffic, proportional-fair scheduling); visibility kept apart from link outage
 - **Trade studies** — DOE (LHS/factorial/random), batch evaluation, Pareto extraction
 - **Beautiful visualizations** — Plotly interactive + Seaborn statistical plots
 - **HTML reports** — Standalone reports with embedded interactive charts
-- **CLI interface** — `opensatcom run`, `mission`, `beammap`, `doe`, `batch`, `pareto`
+- **CLI interface** — `opensatcom run`, `mission`, `beammap`, `doe`, `batch`, `pareto`, `sensitivity`, `report`, `mcp serve`
 
 ## Quick Install
 
@@ -57,7 +57,8 @@ src/opensatcom/
 - **Protocol-based interfaces** — Public seams use `typing.Protocol` + frozen dataclasses
 - **Plugin architecture** — Propagation models registered via builders
 - **SI units internally** — dB-space fields explicitly named (`eirp_dbw`, `cn0_dbhz`)
-- **Deterministic outputs** — Every run produces `config_snapshot.yaml`, `results.parquet`, and an `artifacts/` folder
+- **Strict configs** — Unknown or misspelt config keys are errors, not silently ignored settings
+- **Deterministic outputs** — Every run directory holds `config_snapshot.yaml`, `results.parquet`, `report.html` and `plots/`; sampling is seeded by `project.seed`
 
 ## License
 

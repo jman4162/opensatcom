@@ -7,6 +7,7 @@ Core datamodels used throughout OpenSatCom — terminals, scenarios, link inputs
       members:
         - Terminal
         - Scenario
+        - AntennaPointing
         - PropagationConditions
         - ModCod
         - StateECEF

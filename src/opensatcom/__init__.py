@@ -1,3 +1,4 @@
 """OpenSatCom: Open-source satellite communications engineering toolkit."""
 
-__version__ = "0.6.0"
+# The single source of the version: pyproject.toml reads it from here.
+__version__ = "0.8.0"
