@@ -13,7 +13,7 @@ from typing import Any
 
 try:
     try:
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.fastmcp import FastMCP  # type: ignore[attr-defined,unused-ignore]
     except ImportError:  # pragma: no cover - depends on installed SDK generation
         from mcp.server import (
             MCPServer as FastMCP,  # type: ignore[no-redef,attr-defined,unused-ignore]

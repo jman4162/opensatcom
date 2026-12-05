@@ -11,10 +11,29 @@ import argparse
 import sys
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 if TYPE_CHECKING:
+    from opensatcom.io.config_loader import ProjectConfig
     from opensatcom.world.providers import PrecomputedTrajectory
+
+
+def _fail(message: str) -> NoReturn:
+    """Print an error and exit with the usage status (2)."""
+    print(f"Error: {message}", file=sys.stderr)
+    sys.exit(2)
+
+
+def _load_config(path: str | Path) -> ProjectConfig:
+    """Load a project config; schema errors exit with status 2."""
+    from pydantic import ValidationError
+
+    from opensatcom.io.config_loader import load_config
+
+    try:
+        return load_config(path)
+    except ValidationError as e:
+        _fail(f"invalid config {path}:\n{e}")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -68,6 +87,11 @@ def build_parser() -> argparse.ArgumentParser:
     batch_parser = sub.add_parser("batch", help="Batch evaluation from parquet")
     batch_parser.add_argument("cases", help="Path to cases parquet file")
     batch_parser.add_argument("--parallel", action="store_true", help="Enable parallel execution")
+    batch_parser.add_argument(
+        "--config",
+        default=None,
+        help="Base project config the cases override (default: built-in GEO link)",
+    )
 
     # opensatcom report
     report_parser = sub.add_parser("report", help="Generate report from results")
@@ -103,30 +127,24 @@ def cmd_run(args: argparse.Namespace) -> None:
     """
     import pandas as pd
 
-    from opensatcom.cli.builders import build_link_inputs_from_config
+    from opensatcom.cli.builders import build_link_inputs_from_config, snapshot_geometry
     from opensatcom.core.models import PropagationConditions
-    from opensatcom.geometry.slant import slant_range_m
-    from opensatcom.io.config_loader import load_config
     from opensatcom.io.workspace import RunContext
     from opensatcom.link.engine import DefaultLinkEngine
-    from opensatcom.link.geometry import ground_terminal, space_terminal
     from opensatcom.reports.snapshot import render_snapshot_report
 
-    cfg = load_config(args.config)
+    cfg = _load_config(args.config)
     link_inputs = build_link_inputs_from_config(cfg)
 
-    # Compute slant range for a default elevation of 30 deg
-    elev_deg = 30.0
-    range_m = slant_range_m(
-        ground_terminal(link_inputs).alt_m,
-        space_terminal(link_inputs).alt_m,
-        elev_deg,
-    )
+    try:
+        elev_deg, az_deg, range_m = snapshot_geometry(cfg, link_inputs)
+    except ValueError as e:
+        _fail(str(e))
 
     engine = DefaultLinkEngine()
     out = engine.evaluate_snapshot(
         elev_deg=elev_deg,
-        az_deg=0.0,
+        az_deg=az_deg,
         range_m=range_m,
         inputs=link_inputs,
         cond=PropagationConditions(),
@@ -136,18 +154,21 @@ def cmd_run(args: argparse.Namespace) -> None:
     ctx = RunContext(output_dir=cfg.project.output_dir, run_id=cfg.project.name)
     ctx.save_config_snapshot(cfg.model_dump())
 
-    results_df = pd.DataFrame(
-        [
-            {
-                "eirp_dbw": out.eirp_dbw,
-                "gt_dbk": out.gt_dbk,
-                "path_loss_db": out.path_loss_db,
-                "cn0_dbhz": out.cn0_dbhz,
-                "ebn0_db": out.ebn0_db,
-                "margin_db": out.margin_db,
-            }
-        ]
-    )
+    row: dict[str, Any] = {
+        "elev_deg": elev_deg,
+        "az_deg": az_deg,
+        "range_m": range_m,
+        "eirp_dbw": out.eirp_dbw,
+        "gt_dbk": out.gt_dbk,
+        "path_loss_db": out.path_loss_db,
+        "cn0_dbhz": out.cn0_dbhz,
+        "ebn0_db": out.ebn0_db,
+        "margin_db": out.margin_db,
+    }
+    if out.throughput_mbps is not None:
+        row["throughput_mbps"] = out.throughput_mbps
+        row["selected_modcod"] = out.selected_modcod
+    results_df = pd.DataFrame([row])
     ctx.save_results_parquet(results_df)
 
     if out.breakdown:
@@ -156,11 +177,16 @@ def cmd_run(args: argparse.Namespace) -> None:
         render_snapshot_report(out.breakdown, cfg.model_dump(), ctx.run_dir / "report.html")
 
     print(f"Snapshot link budget complete. Margin: {out.margin_db:.2f} dB")
+    print(
+        f"  Geometry:  elev {elev_deg:.2f} deg, az {az_deg:.2f} deg, range {range_m / 1e3:.1f} km"
+    )
     print(f"  EIRP:      {out.eirp_dbw:.2f} dBW")
     print(f"  Path loss:  {out.path_loss_db:.2f} dB")
     print(f"  C/N0:      {out.cn0_dbhz:.2f} dB-Hz")
     print(f"  Eb/N0:     {out.ebn0_db:.2f} dB")
     print(f"  Margin:    {out.margin_db:.2f} dB")
+    if out.throughput_mbps is not None:
+        print(f"  ModCod:    {out.selected_modcod} ({out.throughput_mbps:.1f} Mbps)")
     print(f"Artifacts saved to: {ctx.run_dir}")
 
 
@@ -180,20 +206,21 @@ def cmd_mission(args: argparse.Namespace) -> None:
 
     from opensatcom.cli.builders import build_link_inputs_from_config
     from opensatcom.core.models import OpsPolicy, PropagationConditions
-    from opensatcom.io.config_loader import load_config
+    from opensatcom.io.config_loader import TleTrajectoryConfig
     from opensatcom.io.workspace import RunContext
     from opensatcom.link.geometry import ground_terminal, space_terminal
     from opensatcom.reports.mission import render_mission_report
     from opensatcom.world.providers import StaticEnvironmentProvider
     from opensatcom.world.sim import SimpleWorldSim
 
-    cfg = load_config(args.config)
+    cfg = _load_config(args.config)
     link_inputs = build_link_inputs_from_config(cfg)
 
     world_cfg = cfg.world
     if world_cfg is None:
-        print("Error: 'world' section required for mission command", file=sys.stderr)
-        sys.exit(2)
+        _fail("'world' section required for mission command")
+    if not world_cfg.enabled:
+        _fail("world.enabled is false; set it to true to run the mission simulation")
 
     t0 = world_cfg.t0_s
     t1 = world_cfg.t1_s
@@ -202,34 +229,18 @@ def cmd_mission(args: argparse.Namespace) -> None:
     traj_cfg = world_cfg.trajectory
     doppler_arr: np.ndarray | None = None
 
-    if traj_cfg is not None and traj_cfg.get("type") == "tle":
-        # SGP4/TLE trajectory
+    if isinstance(traj_cfg, TleTrajectoryConfig):
         try:
             from opensatcom.geometry.sgp4_provider import SGP4TrajectoryProvider
 
-            tle1 = traj_cfg["tle_line1"]
-            tle2 = traj_cfg["tle_line2"]
-            gs = ground_terminal(link_inputs)
-
-            provider = SGP4TrajectoryProvider(tle1, tle2, gs)
+            provider = SGP4TrajectoryProvider(
+                traj_cfg.tle_line1, traj_cfg.tle_line2, ground_terminal(link_inputs)
+            )
             traj, doppler_arr = provider.compute_pass(t0, t1, dt, f_hz=link_inputs.scenario.freq_hz)
         except ImportError:
-            import warnings
-
-            warnings.warn(
-                "sgp4 not installed — falling back to synthetic elevation sweep. "
-                "Install with: pip install 'opensatcom[orbit]'",
-                stacklevel=2,
-            )
-            traj, doppler_arr = (
-                _synthetic_trajectory(
-                    t0,
-                    t1,
-                    dt,
-                    ground_terminal(link_inputs).alt_m,
-                    space_terminal(link_inputs).alt_m,
-                ),
-                None,
+            _fail(
+                "world.trajectory type 'tle' needs the sgp4 package; "
+                "install it with: pip install 'opensatcom[orbit]'"
             )
     else:
         # Synthetic elevation sweep (default)
@@ -265,6 +276,7 @@ def cmd_mission(args: argparse.Namespace) -> None:
     results_df = pd.DataFrame(results_dict)
     ctx.save_results_parquet(results_df)
 
+    include_plots = cfg.reports.include_plots if cfg.reports is not None else True
     render_mission_report(
         summary=out.summary,
         times_s=out.times_s,
@@ -275,6 +287,7 @@ def cmd_mission(args: argparse.Namespace) -> None:
         output_path=ctx.run_dir / "report.html",
         plots_dir=ctx.plots_dir,
         doppler_hz=out.doppler_hz,
+        include_plots=include_plots,
     )
 
     print("Mission simulation complete.")
@@ -350,16 +363,14 @@ def cmd_beammap(args: argparse.Namespace) -> None:
         build_beamset_from_config,
     )
     from opensatcom.core.models import PropagationConditions
-    from opensatcom.io.config_loader import load_config
     from opensatcom.io.workspace import RunContext
     from opensatcom.payload.capacity import compute_beam_map
     from opensatcom.reports.beammap import render_beammap_report
 
-    cfg = load_config(args.config)
+    cfg = _load_config(args.config)
 
     if cfg.payload is None:
-        print("Error: 'payload' section required for beammap command", file=sys.stderr)
-        sys.exit(2)
+        _fail("'payload' section required for beammap command")
 
     beamset = build_beamset_from_config(cfg)
     grid_az, grid_el = build_beam_grid(cfg)
@@ -395,6 +406,7 @@ def cmd_beammap(args: argparse.Namespace) -> None:
         cfg.model_dump(),
         ctx.run_dir / "report.html",
         plots_dir=ctx.plots_dir,
+        include_plots=cfg.reports.include_plots if cfg.reports is not None else True,
     )
 
     print("Beam map evaluation complete.")
@@ -455,9 +467,42 @@ def cmd_report(args: argparse.Namespace) -> None:
         from opensatcom.reports.snapshot import render_snapshot_report
 
         out_path = results_path.with_suffix(".html")
-        breakdown: dict[str, float] = {str(k): float(v) for k, v in df.iloc[0].to_dict().items()}
+        # Numeric columns only: a modem run adds the ModCod name.
+        breakdown: dict[str, float] = {
+            str(k): float(v)
+            for k, v in df.iloc[0].to_dict().items()
+            if isinstance(v, int | float) and not isinstance(v, bool)
+        }
         render_snapshot_report(breakdown, {}, out_path)
         print(f"Report generated: {out_path}")
+
+
+def _trade_space(config_path: Path) -> tuple[dict[str, tuple[float, float]], int]:
+    """Parameter space and seed from a config's ``trades`` section.
+
+    A file with only a ``trades`` section is accepted (seed 42); any other
+    file is validated as a full project config and its ``project.seed`` is
+    used.
+    """
+    import yaml
+    from pydantic import ValidationError
+
+    from opensatcom.io.config_loader import TradesSection
+
+    with open(config_path) as f:
+        raw = yaml.safe_load(f) or {}
+
+    if set(raw) == {"trades"}:
+        try:
+            trades = TradesSection.model_validate(raw["trades"])
+        except ValidationError as e:
+            _fail(f"invalid trades section in {config_path}:\n{e}")
+        return dict(trades.parameters), 42
+
+    cfg = _load_config(config_path)
+    if cfg.trades is None:
+        _fail(f"{config_path} has no trades.parameters section")
+    return dict(cfg.trades.parameters), cfg.project.seed
 
 
 def cmd_doe(args: argparse.Namespace) -> None:
@@ -468,33 +513,20 @@ def cmd_doe(args: argparse.Namespace) -> None:
     args : argparse.Namespace
         Parsed CLI arguments with ``config`` path, ``n``, and ``method``.
     """
-    import yaml
-
     from opensatcom.trades.doe import DesignOfExperiments
-    from opensatcom.trades.requirements import RequirementsTemplate
 
     config_path = Path(args.config)
-    with open(config_path) as f:
-        raw = yaml.safe_load(f)
+    space, seed = _trade_space(config_path)
 
-    trades_cfg = raw.get("trades", {})
-    params = trades_cfg.get("parameters", {})
-
-    req = RequirementsTemplate()
-    for name, bounds in params.items():
-        if isinstance(bounds, list) and len(bounds) == 2:
-            req.add(name, float(bounds[0]), float(bounds[1]))
-
-    if req.n_params == 0:
-        print("Error: no parameters defined in trades.parameters section", file=sys.stderr)
-        sys.exit(2)
-
-    doe = DesignOfExperiments(req.to_parameter_space())
-    cases_df = doe.generate(n_samples=args.n, method=args.method)
+    doe = DesignOfExperiments(space)
+    cases_df = doe.generate(n_samples=args.n, method=args.method, seed=seed)
 
     out_path = config_path.parent / "cases.parquet"
     cases_df.to_parquet(out_path, index=False)
-    print(f"DOE: generated {len(cases_df)} cases ({args.method}) with {req.n_params} parameters")
+    print(
+        f"DOE: generated {len(cases_df)} cases ({args.method}, seed {seed}) "
+        f"with {len(space)} parameters"
+    )
     print(f"Saved to: {out_path}")
 
 
@@ -504,7 +536,8 @@ def cmd_batch(args: argparse.Namespace) -> None:
     Parameters
     ----------
     args : argparse.Namespace
-        Parsed CLI arguments with ``cases`` path and ``parallel`` flag.
+        Parsed CLI arguments with ``cases`` path, ``parallel`` flag and an
+        optional base ``config``.
     """
     import pandas as pd
 
@@ -516,8 +549,15 @@ def cmd_batch(args: argparse.Namespace) -> None:
         sys.exit(2)
 
     cases_df = pd.read_parquet(cases_path)
-    runner = BatchRunner()
-    results_df = runner.run(cases_df, parallel=args.parallel)
+    config_path = getattr(args, "config", None)
+    base_config = None
+    if config_path is not None:
+        # Validate the base once so schema errors are reported up front.
+        base_config = _load_config(config_path).model_dump(exclude_unset=True)
+    try:
+        results_df = BatchRunner().run(cases_df, base_config=base_config, parallel=args.parallel)
+    except ValueError as e:
+        _fail(str(e))
 
     out_path = cases_path.parent / "results.parquet"
     results_df.to_parquet(out_path, index=False)
@@ -567,59 +607,45 @@ def cmd_sensitivity(args: argparse.Namespace) -> None:
     args : argparse.Namespace
         Parsed CLI arguments with ``config`` path, ``metric``, and ``n``.
     """
-    import yaml
+    import numpy as np
 
-    from opensatcom.trades.sensitivity import (
-        compute_sobol_indices,
-        generate_saltelli_samples,
-    )
+    from opensatcom.trades.batch import BatchRunner
+    from opensatcom.trades.sensitivity import compute_sobol_indices, generate_sobol_samples
     from opensatcom.viz.trades import plot_sensitivity_bar
 
     config_path = Path(args.config)
-    with open(config_path) as f:
-        raw = yaml.safe_load(f)
-
-    trades_cfg = raw.get("trades", {})
-    params = trades_cfg.get("parameters", {})
-
-    param_space: dict[str, tuple[float, float]] = {}
-    for name, bounds in params.items():
-        if isinstance(bounds, list) and len(bounds) == 2:
-            param_space[name] = (float(bounds[0]), float(bounds[1]))
-
-    if not param_space:
-        print("Error: no parameters defined in trades.parameters section", file=sys.stderr)
-        sys.exit(2)
+    cfg = _load_config(config_path)
+    if cfg.trades is None:
+        _fail(f"{config_path} has no trades.parameters section")
+    param_space = dict(cfg.trades.parameters)
 
     n = args.n
     metric = args.metric
 
-    print(f"Generating Saltelli samples (n={n}, params={len(param_space)})...")
-    cases_df = generate_saltelli_samples(param_space, n)
+    print(
+        f"Generating Sobol samples (n={n}, params={len(param_space)}, seed={cfg.project.seed})..."
+    )
+    try:
+        cases_df = generate_sobol_samples(param_space, n, seed=cfg.project.seed)
+    except ValueError as e:
+        _fail(str(e))
     print(f"  Total samples: {len(cases_df)}")
 
-    # Run batch evaluation
-    from opensatcom.trades.batch import BatchRunner
-
-    runner = BatchRunner()
-    results_df = runner.run(cases_df, parallel=False)
+    try:
+        results_df = BatchRunner().run(cases_df, base_config=cfg.model_dump(exclude_unset=True))
+    except ValueError as e:
+        _fail(str(e))
 
     if metric not in results_df.columns:
-        print(
-            f"Error: metric '{metric}' not found in results. Available: {list(results_df.columns)}",
-            file=sys.stderr,
-        )
-        sys.exit(2)
-
-    import numpy as np
+        _fail(f"metric '{metric}' not found in results. Available: {list(results_df.columns)}")
 
     results_arr = results_df[metric].to_numpy().astype(np.float64)
-
-    # Handle NaN values
-    nan_mask = np.isnan(results_arr)
-    if np.any(nan_mask):
-        print(f"  Warning: {int(np.sum(nan_mask))} NaN results replaced with 0")
-        results_arr = np.where(nan_mask, 0.0, results_arr)
+    n_bad = int(np.sum(~np.isfinite(results_arr)))
+    if n_bad:
+        _fail(
+            f"{n_bad} of {len(results_arr)} samples gave a non-finite {metric}; "
+            f"Sobol indices would be meaningless. Narrow the parameter bounds."
+        )
 
     sobol = compute_sobol_indices(param_space, results_arr, n)
 

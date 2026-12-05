@@ -39,3 +39,50 @@ class TestSnapshotReport:
             result = render_snapshot_report(breakdown, {}, out_path)
             html = result.read_text()
             assert "#c62828" in html  # Red color for negative margin
+
+
+class TestSnapshotReportSafety:
+    def test_keys_are_html_escaped(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        from opensatcom.reports.snapshot import render_snapshot_report
+
+        out = render_snapshot_report(
+            {"<script>alert(1)</script>": 1.0, "margin_db": 2.0}, {}, tmp_path / "r.html"
+        )
+        html = out.read_text()
+        assert "<script>" not in html
+        assert "&lt;script&gt;" in html
+
+    def test_units_follow_the_key_suffix(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        from opensatcom.reports.snapshot import render_snapshot_report
+
+        out = render_snapshot_report(
+            {
+                "eirp_dbw": 50.0,
+                "gt_dbk": 10.0,
+                "cn0_dbhz": 80.0,
+                "tx_antenna_gain_dbi": 30.0,
+                "rx_system_temp_k": 500.0,
+                "data_rate_bps": 2e8,
+                "margin_db": 3.0,
+            },
+            {},
+            tmp_path / "r.html",
+        )
+        html = out.read_text()
+        for cell in (
+            "50.00 dBW",
+            "10.00 dB/K",
+            "80.00 dB-Hz",
+            "30.00 dBi",
+            "500.0 K",
+            "200.000 Mbps",
+            "3.00 dB",
+        ):
+            assert cell in html, cell
+
+    def test_footer_names_the_installed_version(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import opensatcom
+        from opensatcom.reports.snapshot import render_snapshot_report
+
+        html = render_snapshot_report({"margin_db": 1.0}, {}, tmp_path / "r.html").read_text()
+        assert f"OpenSatCom v{opensatcom.__version__}" in html

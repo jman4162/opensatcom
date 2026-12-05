@@ -29,7 +29,7 @@ SENSITIVITY_CONFIG = {
         "required_value": 6.0,
     },
     "terminals": {
-        "tx": {"name": "sat", "lat_deg": 0.0, "lon_deg": 0.0, "alt_m": 550000.0},
+        "tx": {"name": "sat", "lat_deg": 40.5, "lon_deg": -122.3, "alt_m": 550000.0},
         "rx": {
             "name": "ut",
             "lat_deg": 47.6,

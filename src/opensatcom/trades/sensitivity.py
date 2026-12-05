@@ -34,36 +34,43 @@ class SobolResult:
     ST_conf: np.ndarray
 
 
-def generate_saltelli_samples(
+def generate_sobol_samples(
     param_space: dict[str, tuple[float, float]],
     n: int = 1024,
+    seed: int | None = None,
 ) -> pd.DataFrame:
-    """Generate Saltelli samples for Sobol analysis.
+    """Generate the Sobol-sequence sample design for Sobol analysis.
 
-    Uses SALib's Saltelli sampling scheme, which generates
-    ``N * (2D + 2)`` samples for ``D`` parameters.
+    Uses ``SALib.sample.sobol`` (Saltelli's scheme on a scrambled Sobol
+    sequence) without second-order terms, which generates ``n * (D + 2)``
+    samples for ``D`` parameters.
 
     Parameters
     ----------
     param_space : dict of str to (float, float)
         Mapping from parameter name to ``(min, max)`` bounds.
     n : int
-        Base sample size (default 1024). Total samples will be
-        ``n * (2 * n_params + 2)``.
+        Base sample size, a power of two (default 1024). The sequence's
+        balance properties, and so the index estimates, need one.
+    seed : int or None
+        Seed for the scrambling; fixes the design for reproducible runs.
 
     Returns
     -------
     pd.DataFrame
-        DataFrame with one column per parameter, containing the
-        Saltelli sample points.
+        One column per parameter, one row per sample point.
 
     Raises
     ------
+    ValueError
+        If ``n`` is not a power of two.
     ImportError
         If SALib is not installed.
     """
+    if n < 1 or n & (n - 1):
+        raise ValueError(f"n must be a power of two for Sobol sampling, got {n}")
     try:
-        from SALib.sample import saltelli
+        from SALib.sample import sobol as sobol_sample
     except ImportError:
         raise ImportError(
             "SALib package required for sensitivity analysis. "
@@ -71,16 +78,32 @@ def generate_saltelli_samples(
         )
 
     names = list(param_space.keys())
-    bounds = [list(param_space[k]) for k in names]
-
     problem: dict[str, Any] = {
         "num_vars": len(names),
         "names": names,
-        "bounds": bounds,
+        "bounds": [list(param_space[k]) for k in names],
     }
-
-    samples = saltelli.sample(problem, n, calc_second_order=False)
+    samples = sobol_sample.sample(problem, n, calc_second_order=False, seed=seed)
     return pd.DataFrame(samples, columns=names)
+
+
+def generate_saltelli_samples(
+    param_space: dict[str, tuple[float, float]],
+    n: int = 1024,
+) -> pd.DataFrame:
+    """Deprecated alias of :func:`generate_sobol_samples`.
+
+    ``SALib.sample.saltelli`` is deprecated upstream; this calls the Sobol
+    sampler, which uses the same design.
+    """
+    import warnings
+
+    warnings.warn(
+        "generate_saltelli_samples is deprecated; use generate_sobol_samples",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return generate_sobol_samples(param_space, n)
 
 
 def compute_sobol_indices(
@@ -97,7 +120,7 @@ def compute_sobol_indices(
     results : numpy.ndarray
         Output values corresponding to each Saltelli sample, shape ``(N_total,)``.
     n : int
-        Base sample size used in ``generate_saltelli_samples``.
+        Base sample size used in ``generate_sobol_samples``.
 
     Returns
     -------

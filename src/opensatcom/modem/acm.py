@@ -129,6 +129,16 @@ class HysteresisACMPolicy:
         self._last_switch_t_s = -math.inf
 
     @property
+    def hysteresis_db(self) -> float:
+        """Extra Es/N0 margin (dB) required to step up."""
+        return self._hysteresis_db
+
+    @property
+    def hold_time_s(self) -> float:
+        """Minimum time (s) after the last switch before an upstep."""
+        return self._hold_time_s
+
+    @property
     def esn0_thresholds_db(self) -> dict[str, float]:
         """Required Es/N0 (dB) per ModCod name at the target BLER."""
         return dict(self._thresholds)
