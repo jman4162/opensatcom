@@ -2,12 +2,55 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 
 from opensatcom.core.constants import BOLTZMANN_DBW_PER_K_HZ
-from opensatcom.core.models import LinkInputs, LinkOutputs, PropagationConditions
+from opensatcom.core.models import LinkInputs, LinkOutputs, PropagationConditions, Terminal
 from opensatcom.core.units import lin_to_db10, w_to_dbw
 from opensatcom.link.polarization import polarization_loss_db
+
+# Polarization tilt relative to the horizontal used by ITU-R P.838.
+_POLARIZATION_TILT_DEG = {"H": 0.0, "V": 90.0, "RHCP": 45.0, "LHCP": 45.0}
+
+
+def ground_terminal(inputs: LinkInputs) -> Terminal:
+    """The ground end of the link: the receiver on a downlink, the transmitter
+    on an uplink, otherwise the lower of the two terminals.
+
+    Parameters
+    ----------
+    inputs : LinkInputs
+        Link configuration.
+
+    Returns
+    -------
+    Terminal
+        The ground terminal.
+    """
+    direction = inputs.scenario.direction.lower()
+    if direction == "downlink":
+        return inputs.rx_terminal
+    if direction == "uplink":
+        return inputs.tx_terminal
+    return min((inputs.tx_terminal, inputs.rx_terminal), key=lambda t: t.alt_m)
+
+
+def _with_station(cond: PropagationConditions, inputs: LinkInputs) -> PropagationConditions:
+    """Fill unset station and polarization fields from the link geometry."""
+    ground = ground_terminal(inputs)
+    tilt = _POLARIZATION_TILT_DEG.get(inputs.scenario.polarization.upper())
+    return replace(
+        cond,
+        station_lat_deg=cond.station_lat_deg
+        if cond.station_lat_deg is not None
+        else ground.lat_deg,
+        station_alt_m=cond.station_alt_m if cond.station_alt_m is not None else ground.alt_m,
+        polarization_tilt_deg=cond.polarization_tilt_deg
+        if cond.polarization_tilt_deg is not None
+        else tilt,
+    )
 
 
 class DefaultLinkEngine:
@@ -64,6 +107,7 @@ class DefaultLinkEngine:
         """
         sc = inputs.scenario
         rf = inputs.rf_chain
+        cond = _with_station(cond, inputs)
 
         # 1. TX power
         tx_power_dbw = w_to_dbw(rf.tx_power_w)
@@ -78,9 +122,7 @@ class DefaultLinkEngine:
         eirp_dbw = tx_power_dbw - tx_losses_db + tx_gain_dbi
 
         # 4. Path loss (total from propagation model)
-        path_loss_db = inputs.propagation.total_path_loss_db(
-            sc.freq_hz, elev_deg, range_m, cond
-        )
+        path_loss_db = inputs.propagation.total_path_loss_db(sc.freq_hz, elev_deg, range_m, cond)
 
         # 4a. Per-component losses for breakdown
         from opensatcom.propagation.composite import CompositePropagation

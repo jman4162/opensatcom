@@ -79,9 +79,7 @@ class SGP4TrajectoryProvider:
                 epoch.second + epoch.microsecond / 1e6,
             )
 
-    def _propagate_ecef(
-        self, times_s: np.ndarray
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    def _propagate_ecef(self, times_s: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """ECEF position (m), velocity (m/s) and SGP4 error codes at ``times_s``."""
         jd = np.full(times_s.shape, self._jd0)
         fr = self._fr0 + times_s / 86400.0

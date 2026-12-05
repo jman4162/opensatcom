@@ -86,10 +86,7 @@ def gmst_rad(jd_ut1: float | np.ndarray, fr: float | np.ndarray = 0.0) -> np.nda
     jd = np.asarray(jd_ut1, dtype=float) + np.asarray(fr, dtype=float)
     t = (jd - 2451545.0) / 36525.0
     seconds = (
-        67310.54841
-        + (876600.0 * 3600.0 + 8640184.812866) * t
-        + 0.093104 * t**2
-        - 6.2e-6 * t**3
+        67310.54841 + (876600.0 * 3600.0 + 8640184.812866) * t + 0.093104 * t**2 - 6.2e-6 * t**3
     )
     theta = np.mod(np.mod(seconds, 86400.0) * (2.0 * math.pi / 86400.0), 2.0 * math.pi)
     return float(theta) if theta.ndim == 0 else theta

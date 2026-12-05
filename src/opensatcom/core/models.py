@@ -94,18 +94,35 @@ class PropagationConditions:
     ----------
     availability_target : float or None
         Link availability target as a fraction (e.g., ``0.999`` for 99.9 %).
+        The fades are those exceeded for ``1 - availability_target`` of an
+        average year.
     rain_rate_mm_per_hr : float or None
-        Point rain rate exceeded at the availability target, in mm/h.
+        Point rain rate exceeded for 0.01 % of an average year (R0.01,
+        ITU-R P.837), in mm/h. P.618 scales the 0.01 % fade to the
+        availability target; this is not the rain rate at that target.
     climate_region : str or None
-        ITU-R climate region letter (``"A"`` through ``"Q"``).
+        ITU-R P.837-1 rain climate region letter (``"A"`` through ``"Q"``),
+        used for R0.01 when ``rain_rate_mm_per_hr`` is not given.
     misc : dict or None
         Arbitrary metadata.
+    station_lat_deg : float or None
+        Geodetic latitude of the ground station (rain height, P.618 latitude
+        terms). The link engine fills it from the ground terminal.
+    station_alt_m : float or None
+        Ground station height above mean sea level in metres. The link
+        engine fills it from the ground terminal.
+    polarization_tilt_deg : float or None
+        Polarization tilt relative to the horizontal (0 = H, 90 = V,
+        45 = circular). The link engine fills it from the scenario.
     """
 
     availability_target: float | None = None
     rain_rate_mm_per_hr: float | None = None
     climate_region: str | None = None
     misc: dict[str, Any] | None = None
+    station_lat_deg: float | None = None
+    station_alt_m: float | None = None
+    polarization_tilt_deg: float | None = None
 
 
 @dataclass(frozen=True)

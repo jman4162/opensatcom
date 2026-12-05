@@ -1,54 +1,103 @@
-"""Tropospheric scintillation fade margin model."""
+"""ITU-R P.618-13 tropospheric scintillation fade depth (section 2.4.1)."""
 
 from __future__ import annotations
 
 import math
+import warnings
 
 from opensatcom.core.models import PropagationConditions
 
+_TURBULENCE_HEIGHT_M = 1000.0
+_P_MIN_PCT = 0.01
+_P_MAX_PCT = 50.0
 
-def _inverse_gaussian_quantile(p: float) -> float:
-    """Approximate inverse Gaussian CDF for availability-to-fade conversion.
 
-    Uses Abramowitz & Stegun rational approximation.
-    p is the probability (e.g. 0.99 for 99% availability).
-    Returns the quantile G(p) such that P(X <= G) = p.
+def p618_scintillation_sigma_db(
+    f_ghz: float,
+    elev_deg: float,
+    antenna_diameter_m: float,
+    antenna_efficiency: float,
+    wet_refractivity: float,
+) -> float:
+    """Standard deviation of the scintillation amplitude, P.618-13 steps 3-7.
+
+    Parameters
+    ----------
+    f_ghz : float
+        Frequency in GHz.
+    elev_deg : float
+        Elevation angle in degrees (the method needs >= 5 deg).
+    antenna_diameter_m : float
+        Physical antenna diameter.
+    antenna_efficiency : float
+        Aperture efficiency.
+    wet_refractivity : float
+        Median wet term of surface refractivity, N_wet (P.453).
+
+    Returns
+    -------
+    float
+        Sigma in dB.
     """
-    if p <= 0.5:
+    sin_t = math.sin(math.radians(elev_deg))
+    sigma_ref = 3.6e-3 + 1e-4 * wet_refractivity
+    path_m = 2.0 * _TURBULENCE_HEIGHT_M / (math.sqrt(sin_t**2 + 2.35e-4) + sin_t)
+    d_eff = math.sqrt(antenna_efficiency) * antenna_diameter_m
+    x = 1.22 * d_eff**2 * f_ghz / path_m
+    if x >= 7.0:
         return 0.0
-    t = math.sqrt(-2.0 * math.log(1.0 - p))
-    # Rational approximation constants
-    c0 = 2.515517
-    c1 = 0.802853
-    c2 = 0.010328
-    d1 = 1.432788
-    d2 = 0.189269
-    d3 = 0.001308
-    return t - (c0 + c1 * t + c2 * t * t) / (1.0 + d1 * t + d2 * t * t + d3 * t * t * t)
+    g_sq = 3.86 * (x**2 + 1.0) ** (11.0 / 12.0) * math.sin(
+        11.0 / 6.0 * math.atan2(1.0, x)
+    ) - 7.08 * x ** (5.0 / 6.0)
+    g = math.sqrt(max(g_sq, 0.0))
+    return float(sigma_ref * f_ghz ** (7.0 / 12.0) * g / sin_t**1.2)
+
+
+def p618_time_percentage_factor(p_pct: float) -> float:
+    """Time-percentage factor a(p), P.618-13 step 8 (0.01 % < p <= 50 %)."""
+    lp = math.log10(p_pct)
+    return float(-0.061 * lp**3 + 0.072 * lp**2 - 1.71 * lp + 3.0)
 
 
 class ScintillationLoss:
-    """Tropospheric scintillation fade margin model.
+    """ITU-R P.618-13 scintillation fade depth exceeded for ``1 - availability``.
 
-    Computes the scintillation fade margin based on frequency, elevation angle,
-    and target availability. Uses a simplified model:
-
-        sigma = C_f * f_GHz^(7/12) * (1/sin(elev))^1.2
-        fade_margin = sigma * G(p)
-
-    where G(p) is the inverse Gaussian quantile for the availability target.
+    The method covers elevations of 5 deg and above and 0.01 % < p <= 50 %;
+    lower elevations are evaluated at 5 deg and ``p`` is clamped, each with a
+    warning.
 
     Parameters
     ----------
     availability_target : float
-        Target link availability (e.g. 0.99 for 99%).
+        Target link availability (e.g. 0.99 for 99 %).
+    antenna_diameter_m : float, optional
+        Ground antenna diameter (default 1.0 m); larger apertures average
+        the turbulence out.
+    antenna_efficiency : float, optional
+        Aperture efficiency (default 0.5).
+    wet_refractivity : float, optional
+        Median wet term of surface refractivity N_wet from ITU-R P.453
+        (default 50, a temperate value; maps range from about 20 in dry
+        climates to over 120 in the humid tropics).
     """
 
-    # Empirical constant (dB) for reference conditions
-    _C_F: float = 0.036
-
-    def __init__(self, availability_target: float = 0.99) -> None:
+    def __init__(
+        self,
+        availability_target: float = 0.99,
+        antenna_diameter_m: float = 1.0,
+        antenna_efficiency: float = 0.5,
+        wet_refractivity: float = 50.0,
+    ) -> None:
         self.availability_target = availability_target
+        self.antenna_diameter_m = antenna_diameter_m
+        self.antenna_efficiency = antenna_efficiency
+        self.wet_refractivity = wet_refractivity
+        self._warned: set[str] = set()
+
+    def _warn_once(self, key: str, message: str) -> None:
+        if key not in self._warned:
+            warnings.warn(message, RuntimeWarning, stacklevel=3)
+            self._warned.add(key)
 
     def total_path_loss_db(
         self,
@@ -57,7 +106,7 @@ class ScintillationLoss:
         range_m: float,
         cond: PropagationConditions,
     ) -> float:
-        """Compute scintillation fade margin in dB.
+        """Scintillation fade depth in dB.
 
         Parameters
         ----------
@@ -66,33 +115,41 @@ class ScintillationLoss:
         elev_deg : float
             Elevation angle in degrees.
         range_m : float
-            Slant range in metres (unused; derived from elevation).
+            Slant range in metres (unused).
         cond : PropagationConditions
-            Environmental conditions; ``availability_target`` overrides
-            the constructor value if set.
+            ``availability_target`` overrides the constructor value if set.
 
         Returns
         -------
         float
-            Scintillation fade margin in dB (0.0 if frequency < 1 GHz).
+            Fade depth in dB (0.0 below 1 GHz).
         """
         f_ghz = f_hz / 1e9
         if f_ghz < 1.0:
             return 0.0
-
-        # Use availability from conditions if available, else constructor value
-        avail = self.availability_target
-        if cond.availability_target is not None:
-            avail = cond.availability_target
-
-        elev_rad = math.radians(max(elev_deg, 5.0))
-        sin_elev = math.sin(elev_rad)
-
-        # Scintillation standard deviation
-        sigma = self._C_F * (f_ghz ** (7.0 / 12.0)) * ((1.0 / sin_elev) ** 1.2)
-
-        # Fade margin for given availability
-        g_p = _inverse_gaussian_quantile(avail)
-        fade_db = sigma * g_p
-
-        return float(max(fade_db, 0.0))
+        avail = (
+            cond.availability_target
+            if cond.availability_target is not None
+            else self.availability_target
+        )
+        p_pct = round(100.0 * (1.0 - avail), 12)
+        if not _P_MIN_PCT <= p_pct <= _P_MAX_PCT:
+            clamped = min(max(p_pct, _P_MIN_PCT), _P_MAX_PCT)
+            self._warn_once(
+                "p",
+                f"P.618 scintillation covers 0.01 % to 50 % exceedance; availability "
+                f"{avail} gives {p_pct:.4g} %, using {clamped} %",
+            )
+            p_pct = clamped
+        elev = elev_deg
+        if elev < 5.0:
+            self._warn_once(
+                "elev",
+                f"P.618 section 2.4.1 scintillation needs elevation >= 5 deg; "
+                f"evaluating {elev_deg:.3g} deg at 5 deg",
+            )
+            elev = 5.0
+        sigma = p618_scintillation_sigma_db(
+            f_ghz, elev, self.antenna_diameter_m, self.antenna_efficiency, self.wet_refractivity
+        )
+        return float(max(p618_time_percentage_factor(p_pct) * sigma, 0.0))
