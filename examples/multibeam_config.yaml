@@ -36,7 +36,7 @@ antenna:
       gain_dbi: 35.0
 
 rf_chain:
-  tx_power_w: 100.0
+  tx_power_w: 400.0  # total payload RF power, shared by the beams
   tx_losses_db: 0.0
   rx_noise_temp_k: 500.0
 
@@ -47,9 +47,11 @@ propagation:
 
 payload:
   beam_selection: "max_gain"
-  grid_az_range: [-10.0, 10.0]
-  grid_el_range: [-10.0, 10.0]
-  grid_step_deg: 5.0
+  # Grid offsets from nadir (az east, el north). The Earth spans about
+  # +/-8.7 deg from GEO; points beyond the limb are left out.
+  grid_az_range: [-6.0, 6.0]
+  grid_el_range: [-6.0, 6.0]
+  grid_step_deg: 1.0
   beams:
     - beam_id: "B0"
       az_deg: -3.0
@@ -63,6 +65,7 @@ payload:
       az_deg: 3.0
       el_deg: -3.0
       tx_power_w: 100.0
+      channel: 1
       cosine:
         peak_gain_dbi: 35.0
         theta_3db_deg: 2.0
@@ -71,6 +74,7 @@ payload:
       az_deg: -3.0
       el_deg: 3.0
       tx_power_w: 100.0
+      channel: 1
       cosine:
         peak_gain_dbi: 35.0
         theta_3db_deg: 2.0

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from opensatcom.antenna.angles import grid_to_antenna_angles
+from opensatcom.core.models import POLARIZATIONS
 
 if TYPE_CHECKING:
     from opensatcom.core.protocols import AntennaModel
@@ -29,6 +30,14 @@ class Beam:
         Transmit power allocated to this beam in watts.
     antenna : AntennaModel
         Antenna model describing the beam's radiation pattern.
+    channel : int, optional
+        Frequency colour. Only beams on the same channel interfere with
+        each other; adjacent-channel leakage is not modeled. Default 0
+        (every beam co-channel, full frequency reuse).
+    polarization : str or None, optional
+        Beam polarization (``"RHCP"``, ``"LHCP"``, ``"H"``, ``"V"``); None
+        uses the scenario polarization. A cross-polar interferer is
+        attenuated by the interference model's isolation.
     """
 
     beam_id: str
@@ -36,6 +45,18 @@ class Beam:
     el_deg: float
     tx_power_w: float
     antenna: AntennaModel
+    channel: int = 0
+    polarization: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.polarization is not None:
+            pol = self.polarization.upper().strip()
+            if pol not in POLARIZATIONS:
+                raise ValueError(
+                    f"beam {self.beam_id!r}: polarization must be one of "
+                    f"{sorted(POLARIZATIONS)}, got {self.polarization!r}"
+                )
+            object.__setattr__(self, "polarization", pol)
 
     def gain_toward_dbi(self, az_deg: float, el_deg: float, f_hz: float) -> float:
         """Evaluate beam antenna gain toward a specific direction.

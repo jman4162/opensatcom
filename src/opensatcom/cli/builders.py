@@ -347,6 +347,8 @@ def build_beamset_from_config(cfg: ProjectConfig) -> BeamSet:
             el_deg=bc.el_deg,
             tx_power_w=bc.tx_power_w,
             antenna=ant,
+            channel=bc.channel,
+            polarization=bc.polarization,
         ))
 
     return BeamSet(beams, scenario, propagation, rf_chain)

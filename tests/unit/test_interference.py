@@ -28,7 +28,7 @@ def _make_rx_terminal() -> Terminal:
 
 
 def _make_rf() -> RFChainModel:
-    return RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
+    return RFChainModel(tx_power_w=1000.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
 
 
 class TestInterferenceResult:
@@ -78,7 +78,8 @@ class TestSimpleInterferenceModel:
         beam = Beam("B0", 0.0, 0.0, 100.0, ant)
         sc = _make_scenario()
         prop = CompositePropagation([FreeSpacePropagation()])
-        rf = _make_rf()
+        # One beam carrying the whole payload power, as the engine's rf chain.
+        rf = RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
         bs = BeamSet([beam], sc, prop, rf)
 
         # Interference model

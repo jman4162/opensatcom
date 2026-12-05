@@ -204,6 +204,8 @@ class BeamConfig(BaseModel):
     tx_power_w: float
     antenna: AntennaEndConfig = AntennaEndConfig()
     cosine: CosineAntennaConfig | None = None
+    channel: int = 0
+    polarization: str | None = None
 
     @field_validator("beam_id")
     @classmethod

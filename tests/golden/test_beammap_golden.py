@@ -26,7 +26,8 @@ from opensatcom.propagation.fspl import FreeSpacePropagation
 # Shared test fixtures
 _SC = Scenario("dl", "downlink", 19.7e9, 200e6, "RHCP", "ebn0_db", 6.0)
 _PROP = CompositePropagation([FreeSpacePropagation()])
-_RF = RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
+# Total payload power covers four 100 W beams.
+_RF = RFChainModel(tx_power_w=400.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
 _RX_ANT = ParametricAntenna(gain_dbi=35.0)
 _RX_TERM = Terminal("ut", 0.0, 0.0, 0.0, system_noise_temp_k=500.0)
 _RANGE_M = 1200e3
@@ -60,7 +61,10 @@ class TestBeamMapGolden:
         assert result.sinr_db == pytest.approx(0.0, abs=0.01)
         assert result.cn0_dbhz == pytest.approx(92.94, abs=0.1)
         assert result.cnir_db == pytest.approx(-0.42, abs=0.1)
-        assert result.margin_db == pytest.approx(3.93, abs=0.1)
+        # The margin counts interference: Eb/(N0+I0) - 6 dB with the bit
+        # rate equal to the bandwidth is C/(N+I) - 6 dB. (Before 0.8 the
+        # margin used thermal noise only and read +3.93 dB here.)
+        assert result.margin_db == pytest.approx(-6.42, abs=0.1)
 
     def test_4beam_capacity_map(self) -> None:
         """Frozen: 4 beams in a square, 5x5 grid, aggregate metrics."""
@@ -85,7 +89,7 @@ class TestBeamMapGolden:
         assert len(bm) == 25
         assert bm.sinr_db_mean == pytest.approx(31.08, abs=0.1)
         assert bm.sinr_db_min == pytest.approx(11.92, abs=0.1)
-        assert bm.margin_db_mean == pytest.approx(10.68, abs=0.1)
+        assert bm.margin_db_mean == pytest.approx(9.90, abs=0.1)  # 10.68 with C/N only
 
     def test_single_beam_infinite_sinr(self) -> None:
         """Single beam: no interference → SINR = infinity."""

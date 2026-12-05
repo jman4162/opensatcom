@@ -344,12 +344,12 @@ def cmd_beammap(args: argparse.Namespace) -> None:
     """
     from opensatcom.cli.builders import (
         _build_antenna,
+        _build_modem,
         _build_terminal,
         build_beam_grid,
         build_beamset_from_config,
     )
     from opensatcom.core.models import PropagationConditions
-    from opensatcom.geometry.slant import slant_range_m
     from opensatcom.io.config_loader import load_config
     from opensatcom.io.workspace import RunContext
     from opensatcom.payload.capacity import compute_beam_map
@@ -368,13 +368,10 @@ def cmd_beammap(args: argparse.Namespace) -> None:
     rx_antenna = _build_antenna(cfg.antenna.rx)
     rx_terminal = _build_terminal(cfg.terminals.rx)
 
-    # Compute slant range
-    elev_deg = 30.0
-    range_m = slant_range_m(
-        cfg.terminals.rx.alt_m,
-        cfg.terminals.tx.alt_m,
-        elev_deg,
-    )
+    # The payload is the space terminal: tx on a downlink, rx on an uplink.
+    # Each grid point gets its own ground elevation and slant range.
+    space_cfg = cfg.terminals.tx if cfg.scenario.direction == "downlink" else cfg.terminals.rx
+    modem = _build_modem(cfg.modem) if cfg.modem is not None and cfg.modem.enabled else None
 
     beam_map = compute_beam_map(
         beamset,
@@ -382,9 +379,10 @@ def cmd_beammap(args: argparse.Namespace) -> None:
         grid_el,
         rx_antenna,
         rx_terminal,
-        range_m,
-        PropagationConditions(),
+        cond=PropagationConditions(),
         beam_selection=cfg.payload.beam_selection,
+        sat_alt_m=space_cfg.alt_m,
+        modem=modem,
     )
 
     # Save artifacts
@@ -404,6 +402,8 @@ def cmd_beammap(args: argparse.Namespace) -> None:
     print(f"  Grid points:  {len(beam_map)}")
     print(f"  Mean SINR:    {beam_map.sinr_db_mean:.2f} dB")
     print(f"  Mean margin:  {beam_map.margin_db_mean:.2f} dB")
+    if modem is not None:
+        print(f"  Throughput:   {beam_map.throughput_mbps_total:.1f} Mbps")
     print(f"Artifacts saved to: {ctx.run_dir}")
 
 

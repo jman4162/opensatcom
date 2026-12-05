@@ -199,3 +199,81 @@ def antenna_angles(
     # Payload-grid convention: phi from east toward north (az offsets east,
     # el offsets north), so phi = 90 deg - bearing.
     return eta, (90.0 - bearing) % 360.0
+
+
+def ground_point_from_off_nadir(
+    off_nadir_deg: float, sat_alt_m: float, ground_alt_m: float = 0.0
+) -> tuple[float, float]:
+    """Ground elevation and slant range of the point seen ``off_nadir_deg`` off nadir.
+
+    Spherical Earth of mean radius; the near-side intersection.
+
+    Parameters
+    ----------
+    off_nadir_deg : float
+        Angle at the satellite between nadir and the line of sight.
+    sat_alt_m : float
+        Satellite altitude in metres.
+    ground_alt_m : float, optional
+        Height of the ground point in metres.
+
+    Returns
+    -------
+    tuple of float
+        ``(elev_deg, range_m)``: elevation of the satellite seen from the
+        ground point, and the slant range.
+
+    Raises
+    ------
+    ValueError
+        If the line of sight misses the Earth (beyond the limb).
+    """
+    r_s = EARTH_RADIUS_M + sat_alt_m
+    r_g = EARTH_RADIUS_M + ground_alt_m
+    eta = math.radians(abs(off_nadir_deg))
+    cos_el = r_s * math.sin(eta) / r_g
+    if cos_el > 1.0:
+        limb = math.degrees(math.asin(r_g / r_s))
+        raise ValueError(
+            f"off-nadir angle {off_nadir_deg:.3f} deg is beyond the Earth's limb "
+            f"({limb:.3f} deg from this altitude)"
+        )
+    el = math.acos(cos_el)
+    gamma = math.pi / 2.0 - el - eta
+    rng = math.sqrt(max(r_s**2 + r_g**2 - 2.0 * r_s * r_g * math.cos(gamma), 0.0))
+    return math.degrees(el), rng
+
+
+def elevation_from_off_nadir_and_range(
+    off_nadir_deg: float, range_m: float, ground_alt_m: float = 0.0
+) -> float:
+    """Ground elevation for a line of sight with a given off-nadir angle and length.
+
+    Parameters
+    ----------
+    off_nadir_deg : float
+        Angle at the satellite between nadir and the line of sight.
+    range_m : float
+        Slant range in metres.
+    ground_alt_m : float, optional
+        Height of the ground point in metres.
+
+    Returns
+    -------
+    float
+        Elevation in degrees.
+
+    Raises
+    ------
+    ValueError
+        If no ground point at that range lies along that direction.
+    """
+    r_g = EARTH_RADIUS_M + ground_alt_m
+    eta = math.radians(abs(off_nadir_deg))
+    disc = r_g**2 - (range_m * math.sin(eta)) ** 2
+    if disc < 0.0:
+        raise ValueError(
+            f"no ground point {range_m:.0f} m away at {off_nadir_deg:.3f} deg off nadir"
+        )
+    r_s = range_m * math.cos(eta) + math.sqrt(disc)
+    return math.degrees(math.acos(min(1.0, r_s * math.sin(eta) / r_g)))

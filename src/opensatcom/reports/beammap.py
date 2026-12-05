@@ -56,7 +56,8 @@ def render_beammap_report(
             f"<tr><td>{bid}</td>"
             f"<td>{stats['points_served']:.0f}</td>"
             f"<td>{stats['sinr_db_mean']:.2f}</td>"
-            f"<td>{stats['margin_db_mean']:.2f}</td></tr>\n"
+            f"<td>{stats['margin_db_mean']:.2f}</td>"
+            f"<td>{stats.get('throughput_mbps_mean', float('nan')):.1f}</td></tr>\n"
         )
 
     # Plots
@@ -70,8 +71,8 @@ def render_beammap_report(
         c=sinr_vals, cmap="RdYlGn", s=80, edgecolors="k", linewidth=0.5,
     )
     fig.colorbar(sc, ax=ax, label="SINR (dB)")
-    ax.set_xlabel("Azimuth (deg)")
-    ax.set_ylabel("Elevation (deg)")
+    ax.set_xlabel("Grid az offset from nadir, east (deg)")
+    ax.set_ylabel("Grid el offset from nadir, north (deg)")
     ax.set_title("SINR Map")
     ax.grid(True, alpha=0.3)
     fig.tight_layout()
@@ -93,8 +94,8 @@ def render_beammap_report(
         c=df["cnir_db"], cmap="RdYlGn", s=80, edgecolors="k", linewidth=0.5,
     )
     fig.colorbar(sc, ax=ax, label="C/(N+I) (dB)")
-    ax.set_xlabel("Azimuth (deg)")
-    ax.set_ylabel("Elevation (deg)")
+    ax.set_xlabel("Grid az offset from nadir, east (deg)")
+    ax.set_ylabel("Grid el offset from nadir, north (deg)")
     ax.set_title("C/(N+I) Map")
     ax.grid(True, alpha=0.3)
     fig.tight_layout()
@@ -145,7 +146,8 @@ img {{ max-width: 100%; margin: 10px 0; }}
 
 <h2>Per-Beam Summary</h2>
 <table>
-<tr><th>Beam ID</th><th>Points Served</th><th>Mean SINR (dB)</th><th>Mean Margin (dB)</th></tr>
+<tr><th>Beam ID</th><th>Points Served</th><th>Mean C/I (dB)</th><th>Mean Margin (dB)</th>
+<th>Mean Throughput (Mbps)</th></tr>
 {beam_rows}
 </table>
 

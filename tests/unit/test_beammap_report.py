@@ -34,7 +34,7 @@ def _make_beam_map():
     ]
     sc = Scenario("dl", "downlink", 19.7e9, 200e6, "RHCP", "ebn0_db", 6.0)
     prop = CompositePropagation([FreeSpacePropagation()])
-    rf = RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
+    rf = RFChainModel(tx_power_w=1000.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
     bs = BeamSet(beams, sc, prop, rf)
 
     rx_ant = ParametricAntenna(gain_dbi=35.0)
