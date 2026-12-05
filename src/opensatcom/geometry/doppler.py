@@ -20,7 +20,7 @@ def doppler_shift_hz(f_hz: float, v_radial_mps: float) -> float:
     Returns
     -------
     float
-        Doppler shift in Hz. Negative when satellite approaches
-        (frequency increases), positive when satellite recedes.
+        Doppler shift in Hz: positive while the satellite approaches
+        (received frequency rises), negative while it recedes.
     """
     return -f_hz * v_radial_mps / SPEED_OF_LIGHT_MPS
