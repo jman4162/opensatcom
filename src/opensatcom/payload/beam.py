@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from opensatcom.antenna.angles import grid_to_antenna_angles
+
 if TYPE_CHECKING:
     from opensatcom.core.protocols import AntennaModel
 
@@ -20,9 +22,9 @@ class Beam:
     beam_id : str
         Unique identifier for this beam.
     az_deg : float
-        Boresight azimuth in degrees.
+        Beam centre as a grid azimuth offset from the payload boresight (deg).
     el_deg : float
-        Boresight elevation in degrees.
+        Beam centre as a grid elevation offset from the payload boresight (deg).
     tx_power_w : float
         Transmit power allocated to this beam in watts.
     antenna : AntennaModel
@@ -40,17 +42,22 @@ class Beam:
 
         Parameters
         ----------
-        az_deg : target azimuth (deg)
-        el_deg : target elevation (deg)
-        f_hz : frequency (Hz)
+        az_deg : float
+            Target grid azimuth offset from the payload boresight (deg).
+        el_deg : float
+            Target grid elevation offset from the payload boresight (deg).
+        f_hz : float
+            Frequency (Hz).
 
         Returns
         -------
-        Gain in dBi toward the specified direction.
+        float
+            Gain in dBi toward the specified direction. The grid offsets
+            are converted to the antenna frame with
+            :func:`~opensatcom.antenna.angles.grid_to_antenna_angles`.
         """
-        theta = np.array([az_deg])
-        phi = np.array([el_deg])
-        return float(self.antenna.gain_dbi(theta, phi, f_hz)[0])
+        theta, phi = grid_to_antenna_angles(az_deg, el_deg)
+        return float(self.antenna.gain_dbi(np.atleast_1d(theta), np.atleast_1d(phi), f_hz)[0])
 
     def eirp_toward_dbw(self, az_deg: float, el_deg: float, f_hz: float) -> float:
         """EIRP toward a specific direction.

@@ -51,6 +51,7 @@ class BatchRunner:
         from opensatcom.core.models import PropagationConditions
         from opensatcom.geometry.slant import slant_range_m
         from opensatcom.link.engine import DefaultLinkEngine
+        from opensatcom.link.geometry import ground_terminal, space_terminal
 
         # Build link inputs by merging case params into base config
         if base_config is not None:
@@ -102,8 +103,8 @@ class BatchRunner:
 
         elev_deg = case.get("elev_deg", 30.0)
         range_m = slant_range_m(
-            link_inputs.rx_terminal.alt_m,
-            link_inputs.tx_terminal.alt_m,
+            ground_terminal(link_inputs).alt_m,
+            space_terminal(link_inputs).alt_m,
             elev_deg,
         )
 

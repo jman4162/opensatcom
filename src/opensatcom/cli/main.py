@@ -109,6 +109,7 @@ def cmd_run(args: argparse.Namespace) -> None:
     from opensatcom.io.config_loader import load_config
     from opensatcom.io.workspace import RunContext
     from opensatcom.link.engine import DefaultLinkEngine
+    from opensatcom.link.geometry import ground_terminal, space_terminal
     from opensatcom.reports.snapshot import render_snapshot_report
 
     cfg = load_config(args.config)
@@ -117,8 +118,8 @@ def cmd_run(args: argparse.Namespace) -> None:
     # Compute slant range for a default elevation of 30 deg
     elev_deg = 30.0
     range_m = slant_range_m(
-        link_inputs.rx_terminal.alt_m,
-        link_inputs.tx_terminal.alt_m,
+        ground_terminal(link_inputs).alt_m,
+        space_terminal(link_inputs).alt_m,
         elev_deg,
     )
 
@@ -181,6 +182,7 @@ def cmd_mission(args: argparse.Namespace) -> None:
     from opensatcom.core.models import OpsPolicy, PropagationConditions
     from opensatcom.io.config_loader import load_config
     from opensatcom.io.workspace import RunContext
+    from opensatcom.link.geometry import ground_terminal, space_terminal
     from opensatcom.reports.mission import render_mission_report
     from opensatcom.world.providers import StaticEnvironmentProvider
     from opensatcom.world.sim import SimpleWorldSim
@@ -207,7 +209,7 @@ def cmd_mission(args: argparse.Namespace) -> None:
 
             tle1 = traj_cfg["tle_line1"]
             tle2 = traj_cfg["tle_line2"]
-            gs = link_inputs.rx_terminal
+            gs = ground_terminal(link_inputs)
 
             provider = SGP4TrajectoryProvider(tle1, tle2, gs)
             traj, doppler_arr = provider.compute_pass(t0, t1, dt, f_hz=link_inputs.scenario.freq_hz)
@@ -221,14 +223,18 @@ def cmd_mission(args: argparse.Namespace) -> None:
             )
             traj, doppler_arr = (
                 _synthetic_trajectory(
-                    t0, t1, dt, link_inputs.rx_terminal.alt_m, link_inputs.tx_terminal.alt_m
+                    t0,
+                    t1,
+                    dt,
+                    ground_terminal(link_inputs).alt_m,
+                    space_terminal(link_inputs).alt_m,
                 ),
                 None,
             )
     else:
         # Synthetic elevation sweep (default)
         traj = _synthetic_trajectory(
-            t0, t1, dt, link_inputs.rx_terminal.alt_m, link_inputs.tx_terminal.alt_m
+            t0, t1, dt, ground_terminal(link_inputs).alt_m, space_terminal(link_inputs).alt_m
         )
 
     ops = OpsPolicy(
@@ -286,8 +292,8 @@ def _synthetic_trajectory(
     t0: float,
     t1: float,
     dt: float,
-    rx_alt_m: float,
-    tx_alt_m: float,
+    ground_alt_m: float,
+    space_alt_m: float,
 ) -> PrecomputedTrajectory:
     """Generate a synthetic elevation sweep trajectory.
 
@@ -299,10 +305,10 @@ def _synthetic_trajectory(
         End time in seconds.
     dt : float
         Time step in seconds.
-    rx_alt_m : float
-        Receiver altitude in metres.
-    tx_alt_m : float
-        Transmitter altitude in metres.
+    ground_alt_m : float
+        Ground terminal altitude in metres.
+    space_alt_m : float
+        Space terminal altitude in metres.
 
     Returns
     -------
@@ -323,7 +329,7 @@ def _synthetic_trajectory(
         ]
     )
     az = np.zeros(n_steps)
-    range_arr = np.array([slant_range_m(rx_alt_m, tx_alt_m, e) for e in elev])
+    range_arr = np.array([slant_range_m(ground_alt_m, space_alt_m, e) for e in elev])
 
     return PrecomputedTrajectory.from_arrays(times, elev, az, range_arr)
 

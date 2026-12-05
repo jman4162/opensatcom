@@ -50,6 +50,51 @@ class Terminal:
     misc: dict[str, Any] | None = None
 
 
+DIRECTIONS = frozenset({"uplink", "downlink"})
+POLARIZATIONS = frozenset({"RHCP", "LHCP", "H", "V"})
+REQUIRED_METRICS = frozenset({"ebn0_db", "cn0_dbhz", "throughput_mbps"})
+
+
+@dataclass(frozen=True)
+class AntennaPointing:
+    """Where an antenna's boresight points, for the link engine.
+
+    Antennas take angles in their own frame: ``theta`` off the boresight,
+    ``phi`` the azimuth about it. The engine turns the link geometry into
+    those angles according to the pointing mode.
+
+    Parameters
+    ----------
+    mode : str
+        ``"track"``: the boresight follows the other terminal (theta = 0).
+        ``"nadir"``: space terminals only; the boresight points at the
+        sub-satellite point, theta is the off-nadir angle and phi is
+        measured from east toward north, as seen on a map, from the
+        sub-satellite point to the ground terminal (``phi = 90 deg -
+        bearing``). This matches the payload grid of
+        :mod:`opensatcom.antenna.angles`: grid ``az`` offsets point east
+        and ``el`` offsets north.
+        ``"fixed"``: ground terminals only; the boresight points at
+        ``(boresight_az_deg, boresight_el_deg)`` in the local horizon
+        frame, and phi is measured from the direction of increasing
+        elevation (north for a zenith boresight).
+    boresight_az_deg : float
+        Boresight azimuth for ``"fixed"``, clockwise from north.
+    boresight_el_deg : float
+        Boresight elevation for ``"fixed"``.
+    """
+
+    mode: str = "track"
+    boresight_az_deg: float = 0.0
+    boresight_el_deg: float = 90.0
+
+    def __post_init__(self) -> None:
+        if self.mode not in ("track", "nadir", "fixed"):
+            raise ValueError(
+                f"AntennaPointing mode must be 'track', 'nadir' or 'fixed', got {self.mode!r}"
+            )
+
+
 @dataclass(frozen=True)
 class Scenario:
     """Link scenario definition.
@@ -68,11 +113,19 @@ class Scenario:
         Polarization type: ``"RHCP"``, ``"LHCP"``, ``"H"``, or ``"V"``.
     required_metric : str
         Performance metric to evaluate: ``"ebn0_db"``, ``"cn0_dbhz"``,
-        or ``"throughput_mbps"``.
+        or ``"throughput_mbps"``. The margin is in dB: the metric minus
+        the requirement for the first two, ``10 log10(throughput /
+        required)`` for throughput (which needs a modem).
     required_value : float
         Minimum required value of the metric.
+    rx_polarization : str or None
+        Receive polarization when it differs from ``polarization``.
     misc : dict or None
         Arbitrary metadata.
+    data_rate_bps : float or None
+        Information bit rate for Eb/N0 when no modem is attached. When
+        None, Eb/N0 is referenced to a bit rate equal to the bandwidth,
+        i.e. it equals C/N. With a modem the selected ModCod's rate is used.
     """
 
     name: str
@@ -84,6 +137,28 @@ class Scenario:
     required_value: float
     rx_polarization: str | None = None
     misc: dict[str, Any] | None = None
+    data_rate_bps: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.direction not in DIRECTIONS:
+            raise ValueError(
+                f"Scenario direction must be one of {sorted(DIRECTIONS)}, got {self.direction!r}"
+            )
+        for name in ("polarization", "rx_polarization"):
+            value = getattr(self, name)
+            if value is not None and value.upper() not in POLARIZATIONS:
+                raise ValueError(
+                    f"Scenario {name} must be one of {sorted(POLARIZATIONS)}, got {value!r}"
+                )
+        if self.required_metric not in REQUIRED_METRICS:
+            raise ValueError(
+                f"Scenario required_metric must be one of {sorted(REQUIRED_METRICS)}, "
+                f"got {self.required_metric!r}"
+            )
+        if self.freq_hz <= 0.0 or self.bandwidth_hz <= 0.0:
+            raise ValueError("Scenario freq_hz and bandwidth_hz must be positive")
+        if self.data_rate_bps is not None and self.data_rate_bps <= 0.0:
+            raise ValueError("Scenario data_rate_bps must be positive")
 
 
 @dataclass(frozen=True)
@@ -257,6 +332,9 @@ class LinkInputs:
         RF chain parameters.
     modem : ModemModel or None
         Optional modem model for throughput computation.
+    tx_pointing, rx_pointing : AntennaPointing or None
+        Pointing of each antenna. When None, a ground antenna tracks the
+        other terminal and a space antenna is nadir-referenced.
     """
 
     tx_terminal: Terminal
@@ -267,6 +345,8 @@ class LinkInputs:
     propagation: PropagationModel
     rf_chain: RFChainModel
     modem: Any | None = None  # ModemModel, optional to avoid circular import
+    tx_pointing: AntennaPointing | None = None
+    rx_pointing: AntennaPointing | None = None
 
 
 @dataclass(frozen=True)
@@ -324,7 +404,13 @@ class RFChainModel:
     tx_losses_db : float
         Total transmit-side losses in dB (cables, filters, radome).
     rx_noise_temp_k : float
-        Additional receive noise temperature contribution in Kelvin.
+        Receive system noise temperature in Kelvin, used by the link
+        engine when the receive terminal sets no ``system_noise_temp_k``
+        (the terminal's value is the complete system temperature and takes
+        precedence; set this to 0 when the terminal carries it, otherwise a
+        differing value raises a warning). :meth:`system_temp_k` instead
+        treats it as the receiver contribution added to an antenna
+        temperature.
     misc : dict or None
         Arbitrary metadata.
     """

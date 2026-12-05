@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from opensatcom.antenna.angles import projected_aperture_loss_db
 from opensatcom.core.units import lin_to_db10, w_to_dbw
 
 _TAPER_2D = {
@@ -24,12 +25,12 @@ class PamArrayAntenna:
 
     Two beam modes:
 
-    - ``steering=None`` (default): a *tracking* beam. The array is assumed to
-      steer its beam electronically onto whatever direction is being
-      evaluated, so every direction returns the peak gain. This models a
-      terminal that follows the satellite. Elements are isotropic, so the
-      scan-dependent losses of a real terminal (element rolloff, projected
-      aperture) are not modeled.
+    - ``steering=None`` (default): a *tracking* beam. The array steers its
+      beam electronically onto whatever direction is being evaluated, so
+      every direction returns the peak gain reduced by the projected-aperture
+      scan loss ``10 log10(cos theta)``, theta measured from the array
+      normal. This models a flat terminal that follows the satellite.
+      Element-pattern rolloff beyond the projected aperture is not modeled.
     - ``steering=(theta0_deg, phi0_deg)``: a *fixed* beam. Angles passed to
       :meth:`gain_dbi` are then directions in the array's own frame, theta
       measured from the array normal, and the returned gain follows the real
@@ -41,9 +42,12 @@ class PamArrayAntenna:
     Without the package installed a fixed beam degrades to peak gain at all
     angles, with a warning: link budgets stay usable, pattern shaping is off.
 
-    In all modes the peak gain is the standard aperture estimate
+    In all modes the broadside gain is the standard aperture estimate
     ``D = 4 * pi * Nx * dx * Ny * dy`` (spacings in wavelengths), reduced by
-    the taper efficiency when a taper is synthesized.
+    the taper efficiency when a taper is synthesized. Both beam modes apply
+    the ``cos theta`` projected-aperture factor (a ``cos theta`` power
+    element pattern), so a beam scanned to theta has the directivity
+    ``D cos theta`` of the aperture seen from that direction.
 
     Parameters
     ----------
@@ -187,15 +191,16 @@ class PamArrayAntenna:
             Gain values in dBi, same shape as ``theta_deg``.
         """
         theta_deg = np.asarray(theta_deg, dtype=float)
+        scan_loss = projected_aperture_loss_db(theta_deg)
         if self._pa is None or self.steering is None:
-            return np.full_like(theta_deg, self._peak_gain_dbi, dtype=float)
+            return np.asarray(self._peak_gain_dbi + scan_loss)
 
         theta = np.radians(theta_deg)
         phi = np.radians(np.broadcast_to(np.asarray(phi_deg, dtype=float), theta_deg.shape))
         af = self._pa.array_factor_vectorized(theta, phi, self._x, self._y, self._weights, self._k)
         normalized = (np.abs(af) / self._af_max) ** 2
         with np.errstate(divide="ignore"):
-            return np.asarray(self._peak_gain_dbi + 10.0 * np.log10(normalized))
+            return np.asarray(self._peak_gain_dbi + 10.0 * np.log10(normalized) + scan_loss)
 
     def eirp_dbw(self, theta_deg: float, phi_deg: float, f_hz: float, tx_power_w: float) -> float:
         """EIRP = Ptx(dBW) + G(dBi) toward the requested direction.

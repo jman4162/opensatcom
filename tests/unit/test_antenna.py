@@ -79,12 +79,13 @@ class TestPamArrayAntennaWithPhasedArrayModeling:
             ant = PamArrayAntenna(nx=8, ny=8)
         assert ant._pa is not None
 
-    def test_tracking_beam_returns_peak_everywhere(self) -> None:
-        """steering=None models a terminal that follows the target."""
+    def test_tracking_beam_returns_peak_less_projected_aperture(self) -> None:
+        """steering=None models a flat array that scans onto the target."""
         ant = PamArrayAntenna(nx=16, ny=16)
         theta = np.array([0.0, 30.0, 60.0])
         gains = ant.gain_dbi(theta, np.zeros(3), 19.7e9)
-        assert np.allclose(gains, ant._peak_gain_dbi)
+        expected = ant._peak_gain_dbi + 10.0 * np.log10(np.cos(np.radians(theta)))
+        assert np.allclose(gains, expected)
 
     def test_pattern_falls_off_boresight(self) -> None:
         """The fallback returns peak gain everywhere; a fixed beam cannot."""

@@ -8,6 +8,7 @@ from opensatcom.antenna.pam import PamArrayAntenna
 from opensatcom.antenna.parametric import ParametricAntenna
 from opensatcom.core.constants import SPEED_OF_LIGHT_MPS
 from opensatcom.core.models import (
+    AntennaPointing,
     LinkInputs,
     PropagationConditions,
     RFChainModel,
@@ -55,7 +56,13 @@ class TestSnapshotGolden:
         rx_ant = ParametricAntenna(gain_dbi=35.0)
         prop = CompositePropagation([FreeSpacePropagation()])
         rf = RFChainModel(tx_power_w=200.0, tx_losses_db=2.0, rx_noise_temp_k=500.0)
-        inputs = LinkInputs(tx, rx, sc, tx_ant, rx_ant, prop, rf)
+        # The spec's Hello World gives the satellite array its full broadside
+        # gain, i.e. a mechanically tracking aperture. With the default nadir
+        # pointing the electronically scanned array loses 10*log10(cos eta);
+        # that is pinned in test_default_nadir_pointing_applies_scan_loss.
+        inputs = LinkInputs(
+            tx, rx, sc, tx_ant, rx_ant, prop, rf, tx_pointing=AntennaPointing("track")
+        )
 
         engine = DefaultLinkEngine()
         out = engine.evaluate_snapshot(
@@ -87,3 +94,34 @@ class TestSnapshotGolden:
 
         # Margin = Eb/N0 - required = 22.57 - 6.0 ≈ 16.57 dB
         assert out.margin_db == pytest.approx(16.57, abs=0.2)
+
+    def test_default_nadir_pointing_applies_scan_loss(self) -> None:
+        """The same link with the satellite array pointed at nadir (the default).
+
+        Elevation 30 deg at 1200 km puts the user eta = 51.5 deg off nadir,
+        so the scanned 16x16 array loses 10*log10(cos eta) = -2.06 dB.
+        """
+        from opensatcom.link.geometry import off_nadir_deg
+
+        tx = Terminal("sat", 0.0, 0.0, 550e3)
+        rx = Terminal("ut", 47.6062, -122.3321, 50.0, system_noise_temp_k=500.0)
+        sc = Scenario("dl", "downlink", 19.7e9, 200e6, "RHCP", "ebn0_db", 6.0)
+        rf = RFChainModel(tx_power_w=200.0, tx_losses_db=2.0, rx_noise_temp_k=500.0)
+        args = (tx, rx, sc, PamArrayAntenna(nx=16, ny=16), ParametricAntenna(35.0))
+        prop = CompositePropagation([FreeSpacePropagation()])
+        engine = DefaultLinkEngine()
+        geo = {"elev_deg": 30.0, "az_deg": 0.0, "range_m": 1200e3}
+        tracked = engine.evaluate_snapshot(
+            **geo,
+            inputs=LinkInputs(*args, prop, rf, tx_pointing=AntennaPointing("track")),
+            cond=PropagationConditions(),
+        )
+        nadir = engine.evaluate_snapshot(
+            **geo, inputs=LinkInputs(*args, prop, rf), cond=PropagationConditions()
+        )
+        eta = off_nadir_deg(30.0, 1200e3, 50.0)
+        assert eta == pytest.approx(51.5, abs=0.1)
+        assert nadir.eirp_dbw - tracked.eirp_dbw == pytest.approx(
+            10.0 * math.log10(math.cos(math.radians(eta))), abs=1e-9
+        )
+

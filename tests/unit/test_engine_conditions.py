@@ -32,7 +32,7 @@ def _inputs(direction: str, ground: Terminal, pol: str = "RHCP") -> LinkInputs:
         propagation=CompositePropagation(
             [FreeSpacePropagation(), RainAttenuationP618(availability_target=0.999)]
         ),
-        rf_chain=RFChainModel(10.0, 0.0, 200.0),
+        rf_chain=RFChainModel(10.0, 0.0, 0.0),
     )
 
 

@@ -83,6 +83,7 @@ async def link_snapshot(
         from opensatcom.geometry.slant import slant_range_m
         from opensatcom.io.config_loader import ProjectConfig
         from opensatcom.link.engine import DefaultLinkEngine
+        from opensatcom.link.geometry import ground_terminal, space_terminal
 
         cfg = ProjectConfig.model_validate(config)
         inputs = build_link_inputs_from_config(cfg)
@@ -90,7 +91,7 @@ async def link_snapshot(
         resolved_range_m = range_m
         if resolved_range_m is None:
             resolved_range_m = slant_range_m(
-                inputs.rx_terminal.alt_m, inputs.tx_terminal.alt_m, elev_deg
+                ground_terminal(inputs).alt_m, space_terminal(inputs).alt_m, elev_deg
             )
 
         cond = PropagationConditions(rain_rate_mm_per_hr=rain_rate_mm_per_hr)

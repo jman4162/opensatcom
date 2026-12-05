@@ -86,7 +86,8 @@ class TestDefaultLinkEngine:
 
         engine = DefaultLinkEngine()
         cond = PropagationConditions()
-        out_with = engine.evaluate_snapshot(30.0, 0.0, 1000e3, inputs_with, cond)
+        with pytest.warns(UserWarning, match="system_noise_temp_k"):
+            out_with = engine.evaluate_snapshot(30.0, 0.0, 1000e3, inputs_with, cond)
         out_without = engine.evaluate_snapshot(30.0, 0.0, 1000e3, inputs_without, cond)
 
         assert out_with.breakdown is not None

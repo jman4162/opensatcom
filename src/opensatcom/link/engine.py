@@ -2,39 +2,20 @@
 
 from __future__ import annotations
 
+import math
+import warnings
 from dataclasses import replace
 
 import numpy as np
 
 from opensatcom.core.constants import BOLTZMANN_DBW_PER_K_HZ
-from opensatcom.core.models import LinkInputs, LinkOutputs, PropagationConditions, Terminal
+from opensatcom.core.models import LinkInputs, LinkOutputs, PropagationConditions
 from opensatcom.core.units import lin_to_db10, w_to_dbw
+from opensatcom.link.geometry import antenna_angles, ground_terminal, terminal_look_angles
 from opensatcom.link.polarization import polarization_loss_db
 
 # Polarization tilt relative to the horizontal used by ITU-R P.838.
 _POLARIZATION_TILT_DEG = {"H": 0.0, "V": 90.0, "RHCP": 45.0, "LHCP": 45.0}
-
-
-def ground_terminal(inputs: LinkInputs) -> Terminal:
-    """The ground end of the link: the receiver on a downlink, the transmitter
-    on an uplink, otherwise the lower of the two terminals.
-
-    Parameters
-    ----------
-    inputs : LinkInputs
-        Link configuration.
-
-    Returns
-    -------
-    Terminal
-        The ground terminal.
-    """
-    direction = inputs.scenario.direction.lower()
-    if direction == "downlink":
-        return inputs.rx_terminal
-    if direction == "uplink":
-        return inputs.tx_terminal
-    return min((inputs.tx_terminal, inputs.rx_terminal), key=lambda t: t.alt_m)
 
 
 def _with_station(cond: PropagationConditions, inputs: LinkInputs) -> PropagationConditions:
@@ -82,10 +63,11 @@ class DefaultLinkEngine:
         Parameters
         ----------
         elev_deg : float
-            Elevation angle from the receive terminal to the transmit
-            terminal, in degrees.
+            Elevation of the space terminal seen from the ground terminal,
+            in degrees (also used for the propagation path).
         az_deg : float
-            Azimuth angle in degrees.
+            Azimuth of the space terminal seen from the ground terminal,
+            in degrees clockwise from north.
         range_m : float
             Slant range between terminals in metres.
         inputs : LinkInputs
@@ -113,10 +95,11 @@ class DefaultLinkEngine:
         tx_power_dbw = w_to_dbw(rf.tx_power_w)
         tx_losses_db = rf.tx_losses_db
 
-        # 2. TX antenna gain
-        theta = np.array([elev_deg])
-        phi = np.array([az_deg])
-        tx_gain_dbi = float(inputs.tx_antenna.gain_dbi(theta, phi, sc.freq_hz)[0])
+        # 2. TX antenna gain, in the TX antenna's own frame
+        tx_theta, tx_phi = antenna_angles(inputs, "tx", elev_deg, az_deg, range_m)
+        tx_gain_dbi = float(
+            inputs.tx_antenna.gain_dbi(np.array([tx_theta]), np.array([tx_phi]), sc.freq_hz)[0]
+        )
 
         # 3. EIRP
         eirp_dbw = tx_power_dbw - tx_losses_db + tx_gain_dbi
@@ -138,14 +121,28 @@ class DefaultLinkEngine:
         rx_pol = getattr(sc, "rx_polarization", None) or tx_pol
         pol_loss_db = polarization_loss_db(tx_pol, rx_pol)
 
-        # 5. RX antenna gain
-        rx_gain_dbi = float(inputs.rx_antenna.gain_dbi(theta, phi, sc.freq_hz)[0])
+        # 5. RX antenna gain, in the RX antenna's own frame
+        rx_theta, rx_phi = antenna_angles(inputs, "rx", elev_deg, az_deg, range_m)
+        rx_gain_dbi = float(
+            inputs.rx_antenna.gain_dbi(np.array([rx_theta]), np.array([rx_phi]), sc.freq_hz)[0]
+        )
 
-        # 6. System noise temperature
-        # Use terminal system_noise_temp_k if set, else rf.rx_noise_temp_k
+        # 6. System noise temperature: the receive terminal's complete
+        #    system temperature when set, else rf.rx_noise_temp_k. A zero
+        #    rf.rx_noise_temp_k is the "not set here" placeholder.
         rx_terminal = inputs.rx_terminal
         if rx_terminal.system_noise_temp_k is not None:
             tsys_k = rx_terminal.system_noise_temp_k
+            if rf.rx_noise_temp_k > 0.0 and not math.isclose(
+                tsys_k, rf.rx_noise_temp_k, rel_tol=1e-9
+            ):
+                warnings.warn(
+                    f"Receive terminal '{rx_terminal.name}' sets system_noise_temp_k = "
+                    f"{tsys_k:g} K, which is used as the complete system temperature; "
+                    f"rf_chain.rx_noise_temp_k = {rf.rx_noise_temp_k:g} K is ignored",
+                    UserWarning,
+                    stacklevel=2,
+                )
         else:
             tsys_k = rf.rx_noise_temp_k
 
@@ -157,7 +154,7 @@ class DefaultLinkEngine:
 
         # 9. Modem: ModCod selection on Es/N0, then Eb/N0 at the
         #    selected ModCod's information rate. One selection per snapshot.
-        data_rate_bps = sc.bandwidth_hz
+        data_rate_bps = sc.data_rate_bps if sc.data_rate_bps is not None else sc.bandwidth_hz
         throughput_mbps: float | None = None
         selected_modcod: str | None = None
         modem_breakdown: dict[str, float] = {}
@@ -175,13 +172,18 @@ class DefaultLinkEngine:
 
         ebn0_db = cn0_dbhz - lin_to_db10(data_rate_bps)
 
-        # 10. Margin calculation
+        # 10. Margin calculation (Scenario validates the metric name)
         if sc.required_metric == "ebn0_db":
             margin_db = ebn0_db - sc.required_value
         elif sc.required_metric == "cn0_dbhz":
             margin_db = cn0_dbhz - sc.required_value
-        else:
-            margin_db = ebn0_db - sc.required_value
+        else:  # throughput_mbps
+            if throughput_mbps is None:
+                raise ValueError("required_metric 'throughput_mbps' needs a modem in LinkInputs")
+            if throughput_mbps <= 0.0:
+                margin_db = -math.inf
+            else:
+                margin_db = 10.0 * math.log10(throughput_mbps / sc.required_value)
 
         # 12. Itemized breakdown dict
         breakdown: dict[str, float] = {
@@ -216,3 +218,41 @@ class DefaultLinkEngine:
             breakdown=breakdown,
             selected_modcod=selected_modcod,
         )
+
+    def evaluate_terminals(
+        self,
+        inputs: LinkInputs,
+        cond: PropagationConditions,
+        t_s: float | None = None,
+    ) -> LinkOutputs:
+        """Evaluate a snapshot with geometry from the terminals' positions.
+
+        Elevation, azimuth and range come from the ground and space
+        terminals' geodetic coordinates on WGS84.
+
+        Parameters
+        ----------
+        inputs : LinkInputs
+            Link configuration.
+        cond : PropagationConditions
+            Environmental / atmospheric conditions.
+        t_s : float or None, optional
+            As in :meth:`evaluate_snapshot`.
+
+        Returns
+        -------
+        LinkOutputs
+            As :meth:`evaluate_snapshot`.
+
+        Raises
+        ------
+        ValueError
+            If the space terminal is below the ground terminal's horizon.
+        """
+        elev_deg, az_deg, range_m = terminal_look_angles(inputs)
+        if elev_deg < 0.0:
+            raise ValueError(
+                f"Space terminal is below the horizon of the ground terminal "
+                f"'{ground_terminal(inputs).name}' (elevation {elev_deg:.2f} deg)"
+            )
+        return self.evaluate_snapshot(elev_deg, az_deg, range_m, inputs, cond, t_s=t_s)
