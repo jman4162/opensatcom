@@ -9,16 +9,18 @@ from opensatcom.world.traffic import TrafficDemand
 @pytest.mark.golden
 class TestNetworkGolden:
     def test_proportional_fair_2_users(self) -> None:
-        """Frozen: 2 users with known demands and limited capacity."""
+        """Weighted proportional fairness with demand caps, worked by hand.
+
+        Maximise w1 log x1 + w2 log x2 subject to x1 + x2 <= C, xi <= di.
+        Without caps the optimum is xi = C wi / (w1 + w2); u2's priority 1
+        doubles its weight: x = (10, 20) for C = 30. Raise C to 45 and u1
+        hits its 12 Mbps demand; the remainder, 33, goes to u2.
+        """
         users = [
-            TrafficDemand(user_id="u1", demand_mbps=20.0),
-            TrafficDemand(user_id="u2", demand_mbps=40.0),
+            TrafficDemand(user_id="u1", demand_mbps=12.0, priority=0),
+            TrafficDemand(user_id="u2", demand_mbps=40.0, priority=1),
         ]
         sched = ProportionalFairScheduler()
-        alloc = sched.allocate(users, capacity_mbps=30.0)
-
-        # u1 demands 20, u2 demands 40, total=60, capacity=30
-        # Proportional: u1 gets 20/60*30=10, u2 gets 40/60*30=20
-        assert alloc["u1"] == pytest.approx(10.0, abs=0.1)
-        assert alloc["u2"] == pytest.approx(20.0, abs=0.1)
-        assert alloc["u1"] + alloc["u2"] <= 30.0 + 0.01
+        assert sched.allocate(users, capacity_mbps=30.0) == pytest.approx({"u1": 10.0, "u2": 20.0})
+        assert sched.allocate(users, capacity_mbps=45.0) == pytest.approx({"u1": 12.0, "u2": 33.0})
+        assert sched.allocate(users, capacity_mbps=60.0) == pytest.approx({"u1": 12.0, "u2": 40.0})

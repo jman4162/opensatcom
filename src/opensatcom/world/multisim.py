@@ -14,6 +14,7 @@ from opensatcom.core.models import (
 from opensatcom.link.engine import DefaultLinkEngine
 from opensatcom.world.handover import HandoverDecision, HandoverPolicy
 from opensatcom.world.providers import PrecomputedTrajectory, StaticEnvironmentProvider
+from opensatcom.world.sim import link_visible, summarize_service
 
 
 @dataclass(frozen=True)
@@ -124,6 +125,7 @@ class MultiSatWorldSim:
         all_elevations = np.full((n_sats, n_steps), 0.0)
         all_throughputs = np.full((n_sats, n_steps), 0.0)
         all_visible = np.zeros((n_sats, n_steps), dtype=bool)
+        all_cn0 = np.full((n_sats, n_steps), float("nan"))
 
         for s_idx, sat_id in enumerate(sat_ids):
             traj = trajectories[sat_id]
@@ -136,20 +138,17 @@ class MultiSatWorldSim:
 
                 all_elevations[s_idx, i] = elev
 
-                if elev < ops.min_elevation_deg:
+                if not link_visible(link_inputs, elev, az, rng, ops):
                     all_visible[s_idx, i] = False
                     continue
 
                 all_visible[s_idx, i] = True
-                cond = env.conditions(
-                    t, link_inputs.tx_terminal, link_inputs.rx_terminal
-                )
+                cond = env.conditions(t, link_inputs.tx_terminal, link_inputs.rx_terminal)
                 # Stateless snapshot (t_s=None): candidates do not touch the
                 # serving link's ACM state.
-                out = self._engine.evaluate_snapshot(
-                    elev, az, rng, link_inputs, cond
-                )
+                out = self._engine.evaluate_snapshot(elev, az, rng, link_inputs, cond)
                 all_margins[s_idx, i] = out.margin_db
+                all_cn0[s_idx, i] = out.cn0_dbhz
                 if out.throughput_mbps is not None:
                     all_throughputs[s_idx, i] = out.throughput_mbps
 
@@ -158,6 +157,8 @@ class MultiSatWorldSim:
         selected_throughputs = np.zeros(n_steps)
         selected_elevations = np.zeros(n_steps)
         selected_ranges = np.zeros(n_steps)
+        selected_cn0 = np.full(n_steps, float("nan"))
+        visible = np.zeros(n_steps, dtype=bool)
         outages = np.zeros(n_steps, dtype=bool)
         selected_sat_ids: list[str] = []
         selected_modcods: list[str] = []
@@ -193,8 +194,10 @@ class MultiSatWorldSim:
                 selected_throughputs[i] = 0.0
                 selected_modcods.append("")
             else:
+                visible[i] = True
                 margin = all_margins[s_idx, i]
                 throughput = all_throughputs[s_idx, i]
+                selected_cn0[i] = all_cn0[s_idx, i]
                 if modem is not None:
                     spd = trajectories[sat_ids[s_idx]].pass_data
                     serving = self._engine.evaluate_snapshot(
@@ -207,6 +210,7 @@ class MultiSatWorldSim:
                     )
                     margin = serving.margin_db
                     throughput = serving.throughput_mbps or 0.0
+                    selected_cn0[i] = serving.cn0_dbhz
                     selected_modcods.append(serving.selected_modcod or "")
                 else:
                     selected_modcods.append("")
@@ -219,36 +223,11 @@ class MultiSatWorldSim:
             selected_elevations[i] = float(traj.pass_data.elev_deg[i])
             selected_ranges[i] = float(traj.pass_data.range_m[i])
 
-        # Compute summary
-        valid_mask = ~outages
-        n_valid = int(np.sum(valid_mask))
-        dt_s = float(times_s[1] - times_s[0]) if n_steps > 1 else 1.0
-        outage_seconds = float(np.sum(outages)) * dt_s
-        availability = n_valid / n_steps if n_steps > 0 else 0.0
-
-        valid_margins_arr = (
-            selected_margins[valid_mask] if n_valid > 0 else np.array([0.0])
+        summary = summarize_service(
+            times_s, visible, outages, selected_margins, selected_throughputs
         )
-
-        summary: dict[str, float] = {
-            "availability": availability,
-            "outage_seconds": outage_seconds,
-            "margin_db_min": float(np.nanmin(valid_margins_arr)) if n_valid > 0 else 0.0,
-            "margin_db_mean": float(np.nanmean(valid_margins_arr)) if n_valid > 0 else 0.0,
-            "margin_db_p05": (
-                float(np.nanpercentile(valid_margins_arr, 5)) if n_valid > 0 else 0.0
-            ),
-            "margin_db_p50": (
-                float(np.nanpercentile(valid_margins_arr, 50)) if n_valid > 0 else 0.0
-            ),
-            "margin_db_p95": (
-                float(np.nanpercentile(valid_margins_arr, 95)) if n_valid > 0 else 0.0
-            ),
-            "throughput_mbps_mean": (
-                float(np.mean(selected_throughputs[valid_mask])) if n_valid > 0 else 0.0
-            ),
-            "n_handovers": float(len(handover_times)),
-        }
+        summary["n_handovers"] = float(len(handover_times))
+        dt_s = float(times_s[1] - times_s[0]) if n_steps > 1 else 1.0
 
         # Per-satellite contact time
         per_sat_contact: dict[str, float] = {sid: 0.0 for sid in sat_ids}
@@ -261,12 +240,12 @@ class MultiSatWorldSim:
             elev_deg=selected_elevations,
             range_m=selected_ranges,
             margin_db=selected_margins,
-            throughput_mbps=(
-                selected_throughputs if link_inputs.modem is not None else None
-            ),
+            throughput_mbps=(selected_throughputs if link_inputs.modem is not None else None),
             selected_modcod=selected_modcods if modem is not None else None,
             outages_mask=outages,
             summary=summary,
+            breakdown_timeseries={"cn0_dbhz": selected_cn0},
+            visible_mask=visible,
         )
 
         return MultiSatWorldSimOutputs(

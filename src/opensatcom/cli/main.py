@@ -268,6 +268,12 @@ def cmd_mission(args: argparse.Namespace) -> None:
         "margin_db": out.margin_db,
         "outage": out.outages_mask,
     }
+    if out.visible_mask is not None:
+        results_dict["visible"] = out.visible_mask
+    if out.throughput_mbps is not None:
+        results_dict["throughput_mbps"] = out.throughput_mbps
+    if out.selected_modcod is not None:
+        results_dict["selected_modcod"] = out.selected_modcod
     if out.doppler_hz is not None:
         results_dict["doppler_hz"] = out.doppler_hz
     if out.az_deg is not None:

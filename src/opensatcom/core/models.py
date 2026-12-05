@@ -300,7 +300,11 @@ class OpsPolicy:
     min_elevation_deg : float
         Minimum elevation angle for link viability (default 10.0).
     max_scan_deg : float
-        Maximum antenna scan angle from boresight (default 60.0).
+        Maximum angle off an antenna's boresight (default 60.0). A step where
+        either antenna would look further off boresight, e.g. a
+        nadir-pointing satellite seeing the terminal more than this far
+        off nadir, counts as not visible. Tracking antennas look along
+        their boresight and never hit the limit.
     handover_hysteresis_s : float
         Minimum dwell time before handover in seconds (default 5.0).
     """
@@ -510,11 +514,19 @@ class WorldSimOutputs:
     selected_modcod : list of str or None
         Selected ModCod name at each time step.
     outages_mask : numpy.ndarray
-        Boolean mask where ``True`` indicates an outage, shape ``(N,)``.
+        Boolean mask, ``True`` where there is no service: the satellite is
+        not visible or the margin is negative. Shape ``(N,)``.
     summary : dict
         Scalar summary metrics (e.g., ``availability``, ``margin_db_mean``).
     breakdown_timeseries : dict or None
         Per-parameter time series for detailed analysis.
+    az_deg : numpy.ndarray or None
+        Azimuth angles in degrees.
+    doppler_hz : numpy.ndarray or None
+        Doppler shift time series in Hz.
+    visible_mask : numpy.ndarray or None
+        ``True`` where the serving satellite is above the elevation mask and
+        inside every antenna's scan limit, so the link is evaluated.
     """
 
     times_s: np.ndarray
@@ -528,6 +540,7 @@ class WorldSimOutputs:
     breakdown_timeseries: dict[str, np.ndarray] | None = None
     az_deg: np.ndarray | None = None
     doppler_hz: np.ndarray | None = None
+    visible_mask: np.ndarray | None = None
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, WorldSimOutputs):

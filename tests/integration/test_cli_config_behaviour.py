@@ -142,6 +142,16 @@ class TestMissionSwitches:
         assert "data:image/png" not in (run_dir / "report.html").read_text()
 
 
+    def test_mission_results_record_visibility_and_throughput(self, tmp_path: Path) -> None:
+        cfg = {**BASE, "world": {"t1_s": 30.0}, "modem": {"enabled": True}}
+        cmd_mission(argparse.Namespace(config=str(_write(tmp_path, cfg))))
+        df = _results(tmp_path)
+        assert {"visible", "throughput_mbps", "selected_modcod"} <= set(df.columns)
+        assert df["visible"].dtype == bool
+        assert (df.loc[~df["visible"], "throughput_mbps"] == 0.0).all()
+        assert df.loc[df["visible"], "selected_modcod"].map(bool).all()
+
+
 TRADES_CFG: dict[str, Any] = {
     **BASE,
     "trades": {"parameters": {"tx_power_w": [10.0, 400.0], "freq_hz": [12e9, 30e9]}},

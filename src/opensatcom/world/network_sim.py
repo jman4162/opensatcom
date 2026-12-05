@@ -10,7 +10,6 @@ from opensatcom.core.models import (
     LinkInputs,
     OpsPolicy,
 )
-from opensatcom.link.engine import DefaultLinkEngine
 from opensatcom.world.multisim import MultiSatWorldSim, MultiSatWorldSimOutputs
 from opensatcom.world.providers import PrecomputedTrajectory, StaticEnvironmentProvider
 from opensatcom.world.scheduler import ProportionalFairScheduler, RoundRobinScheduler
@@ -53,9 +52,12 @@ class NetworkWorldSim:
 
     At each timestep:
     1. Evaluate link per satellite (via MultiSatWorldSim)
-    2. Compute available capacity from link margin + modem
+    2. Take the capacity from the modem, or the Shannon bound on C/N
     3. Schedule traffic across users based on demand and capacity
     4. Record per-user throughput and satisfaction metrics
+
+    All users share the serving link's geometry and capacity: a per-user
+    geometry is not modelled.
 
     Parameters
     ----------
@@ -69,7 +71,6 @@ class NetworkWorldSim:
             self._scheduler = RoundRobinScheduler()
         else:
             self._scheduler = ProportionalFairScheduler()
-        self._engine = DefaultLinkEngine()
 
     def run(
         self,
@@ -107,62 +108,47 @@ class NetworkWorldSim:
         base_out = multi_out.base
         n_steps = len(base_out.times_s)
 
-        # Determine capacity from margin/throughput at each step
+        # Capacity at each step: the modem's rate when there is a modem,
+        # else the Shannon bound B log2(1 + C/N) on the serving link. Only
+        # steps outside coverage have none; a step that misses the user's
+        # requirement still carries traffic.
         total_capacity = np.zeros(n_steps)
         bw_hz = link_inputs.scenario.bandwidth_hz
+        visible = (
+            base_out.visible_mask if base_out.visible_mask is not None else ~base_out.outages_mask
+        )
+        if base_out.throughput_mbps is not None:
+            total_capacity = np.where(visible, base_out.throughput_mbps, 0.0)
+        else:
+            assert base_out.breakdown_timeseries is not None
+            cn0_dbhz = base_out.breakdown_timeseries["cn0_dbhz"]
+            cn_lin = 10.0 ** ((cn0_dbhz - 10.0 * np.log10(bw_hz)) / 10.0)
+            shannon_mbps = bw_hz * np.log2(1.0 + cn_lin) / 1e6
+            total_capacity = np.where(visible, np.nan_to_num(shannon_mbps), 0.0)
 
-        # Re-evaluate each timestep to get actual Eb/N0 for capacity estimation
+        # Schedule traffic at each timestep. Users are tracked from the first
+        # step they appear in, so a user who joins late is still counted.
+        per_user_throughput: dict[str, np.ndarray] = {}
+        demand_total: dict[str, float] = {}
+        served_total: dict[str, float] = {}
         for i in range(n_steps):
-            if base_out.outages_mask[i]:
-                total_capacity[i] = 0.0
-                continue
+            demands = traffic_profile.demands_at(float(base_out.times_s[i]))
+            allocation = self._scheduler.allocate(demands, float(total_capacity[i]))
+            for d in demands:
+                if d.user_id not in per_user_throughput:
+                    per_user_throughput[d.user_id] = np.zeros(n_steps)
+                    demand_total[d.user_id] = 0.0
+                    served_total[d.user_id] = 0.0
+                allocated = allocation.get(d.user_id, 0.0)
+                per_user_throughput[d.user_id][i] = allocated
+                demand_total[d.user_id] += d.demand_mbps
+                served_total[d.user_id] += allocated
 
-            # Use throughput if modem is available, else estimate from Eb/N0
-            if base_out.throughput_mbps is not None and base_out.throughput_mbps[i] > 0:
-                total_capacity[i] = base_out.throughput_mbps[i]
-            else:
-                # Compute actual Eb/N0 from margin + required value
-                actual_ebn0_db = base_out.margin_db[i] + link_inputs.scenario.required_value
-                if np.isnan(actual_ebn0_db):
-                    total_capacity[i] = 0.0
-                else:
-                    ebn0_lin = 10.0 ** (actual_ebn0_db / 10.0)
-                    capacity_bps = bw_hz * np.log2(1.0 + ebn0_lin)
-                    total_capacity[i] = capacity_bps / 1e6
-
-        # Collect all user IDs from traffic profile
-        sample_demands = traffic_profile.demands_at(float(base_out.times_s[0]))
-        user_ids = [d.user_id for d in sample_demands]
-
-        per_user_throughput: dict[str, np.ndarray] = {
-            uid: np.zeros(n_steps) for uid in user_ids
+        # Satisfaction: fraction of the user's demand served over the run.
+        user_satisfaction = {
+            uid: served_total[uid] / demand_total[uid] if demand_total[uid] > 0 else 0.0
+            for uid in per_user_throughput
         }
-
-        # Schedule traffic at each timestep
-        for i in range(n_steps):
-            t_s = float(base_out.times_s[i])
-            demands = traffic_profile.demands_at(t_s)
-            cap = total_capacity[i]
-
-            allocation = self._scheduler.allocate(demands, cap)
-            for uid, allocated in allocation.items():
-                if uid in per_user_throughput:
-                    per_user_throughput[uid][i] = allocated
-
-        # Compute satisfaction: fraction of demand met over simulation
-        user_satisfaction: dict[str, float] = {}
-        for uid in user_ids:
-            total_demand = 0.0
-            total_served = 0.0
-            for i in range(n_steps):
-                t_s = float(base_out.times_s[i])
-                demands = traffic_profile.demands_at(t_s)
-                for d in demands:
-                    if d.user_id == uid:
-                        total_demand += d.demand_mbps
-                        total_served += per_user_throughput[uid][i]
-                        break
-            user_satisfaction[uid] = total_served / total_demand if total_demand > 0 else 0.0
 
         return NetworkSimOutputs(
             base=multi_out,

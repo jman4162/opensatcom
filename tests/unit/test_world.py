@@ -110,3 +110,75 @@ class TestSimpleWorldSim:
 
         assert out.summary["availability"] == pytest.approx(1.0)
         assert not np.any(out.outages_mask)
+
+
+def _geometric_pass(elev: np.ndarray, sat_alt_m: float = 550e3) -> PrecomputedTrajectory:
+    from opensatcom.geometry.slant import slant_range_m
+
+    rng = np.array([slant_range_m(50.0, sat_alt_m, float(e)) for e in elev])
+    return PrecomputedTrajectory.from_arrays(
+        np.arange(elev.size, dtype=float), elev, np.zeros(elev.size), rng
+    )
+
+
+class TestVisibilityVersusLinkOutage:
+    ENV = StaticEnvironmentProvider(PropagationConditions())
+
+    def test_summary_separates_visibility_from_link_availability(
+        self, basic_link_inputs: LinkInputs
+    ) -> None:
+        from dataclasses import replace
+
+        # 2 steps below the elevation mask, 8 visible; a high requirement
+        # makes the 4 lowest visible steps fail the link.
+        elev = np.array([5.0, 8.0, 25.0, 30.0, 35.0, 40.0, 60.0, 70.0, 80.0, 85.0])
+        traj = _geometric_pass(elev)
+        probe = SimpleWorldSim().run(
+            basic_link_inputs, traj, OpsPolicy(min_elevation_deg=10.0, max_scan_deg=90.0),
+            self.ENV,
+        )
+        margins = probe.margin_db[2:]
+        threshold = float(np.sort(margins)[3] + np.sort(margins)[4]) / 2.0
+        sc = replace(basic_link_inputs.scenario, required_value=6.0 + threshold)
+        inputs = replace(basic_link_inputs, scenario=sc)
+
+        out = SimpleWorldSim().run(
+            inputs, traj, OpsPolicy(min_elevation_deg=10.0, max_scan_deg=90.0), self.ENV
+        )
+        s = out.summary
+        assert s["visibility"] == pytest.approx(0.8)
+        assert s["link_availability"] == pytest.approx(0.5)
+        assert s["availability"] == pytest.approx(0.4)
+        assert s["not_visible_seconds"] == pytest.approx(2.0)
+        assert s["link_outage_seconds"] == pytest.approx(4.0)
+        assert s["outage_seconds"] == pytest.approx(6.0)
+        assert out.visible_mask is not None
+        assert list(out.visible_mask) == [False, False] + [True] * 8
+        # Margins are reported for every visible step, failing or not.
+        assert np.all(np.isfinite(out.margin_db[2:]))
+
+    def test_scan_limit_bounds_a_nadir_pointing_satellite(
+        self, basic_link_inputs: LinkInputs
+    ) -> None:
+        from dataclasses import replace
+
+        from opensatcom.core.models import AntennaPointing
+        from opensatcom.link.geometry import off_nadir_deg
+
+        elev = np.array([12.0, 20.0, 45.0, 90.0])
+        traj = _geometric_pass(elev)
+        eta = [off_nadir_deg(e, r, 50.0) for e, r in zip(elev, traj.pass_data.range_m)]
+        ops = OpsPolicy(min_elevation_deg=10.0, max_scan_deg=60.0)
+
+        nadir = SimpleWorldSim().run(basic_link_inputs, traj, ops, self.ENV)
+        assert out_visible(nadir) == [x <= 60.0 for x in eta]
+        assert not all(out_visible(nadir))
+
+        tracking = replace(basic_link_inputs, tx_pointing=AntennaPointing("track"))
+        out = SimpleWorldSim().run(tracking, traj, ops, self.ENV)
+        assert all(out_visible(out))
+
+
+def out_visible(out: object) -> list[bool]:
+    mask = out.visible_mask  # type: ignore[attr-defined]
+    return [bool(v) for v in mask]

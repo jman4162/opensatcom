@@ -142,7 +142,7 @@ def render_mission_report(
     # Summary table
     summary_rows = ""
     for key, val in summary.items():
-        if "availability" in key:
+        if "availability" in key or key == "visibility":
             summary_rows += f"<tr><td>{html.escape(key)}</td><td>{val:.4f}</td></tr>\n"
         else:
             summary_rows += f"<tr><td>{html.escape(key)}</td><td>{val:.2f}</td></tr>\n"
