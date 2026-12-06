@@ -53,6 +53,9 @@ sensitivity = ["SALib>=1.4"]
 notebooks = ["jupyterlab>=4.0", "ipywidgets>=8.0"]
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.5", "mkdocstrings[python]>=0.27"]
 
+[project.entry-points."sysml2kit.engines"]
+opensatcom-link = "opensatcom.interop:run_link"
+
 [project.scripts]
 opensatcom = "opensatcom.cli:main"
 
