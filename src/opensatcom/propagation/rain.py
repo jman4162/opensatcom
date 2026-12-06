@@ -268,7 +268,9 @@ class RainAttenuationP618:
         R0.01, the rain rate exceeded for 0.01 % of an average year.
     climate_region : str or None
         P.837-1 climate region giving R0.01 when no rain rate is set.
-        With neither, the path is taken as rain-free (0 dB).
+        With neither, the path is taken as rain-free (0 dB). A rate or
+        region in the per-call conditions overrides both constructor
+        values.
     station_lat_deg : float or None
         Station latitude; 45 deg when unset everywhere.
     station_alt_m : float or None
@@ -300,14 +302,17 @@ class RainAttenuationP618:
         self._warned_p = False
 
     def _r001(self, cond: PropagationConditions) -> float | None:
-        if cond.rain_rate_mm_per_hr is not None:
-            return cond.rain_rate_mm_per_hr
-        if self._rain_rate is not None:
-            return self._rain_rate
-        region = cond.climate_region or self._climate_region
-        if region is not None:
-            _check_region(region)
-            return P837_R001_MM_PER_HR[region.upper()]
+        # Per-call conditions first (rate, then region), then the
+        # constructor's (rate, then region).
+        for rate, region in (
+            (cond.rain_rate_mm_per_hr, cond.climate_region),
+            (self._rain_rate, self._climate_region),
+        ):
+            if rate is not None:
+                return rate
+            if region is not None:
+                _check_region(region)
+                return P837_R001_MM_PER_HR[region.upper()]
         return None
 
     def total_path_loss_db(

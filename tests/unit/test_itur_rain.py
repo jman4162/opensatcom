@@ -91,6 +91,16 @@ class TestP618Rain:
             by_rate.total_path_loss_db(20e9, 30.0, 0.0, cond)
         )
 
+    def test_climate_region_from_conditions_overrides_constructor_rate(self) -> None:
+        m = self._model(rain_rate_mm_per_hr=25.0, availability_target=0.9999)
+        region_n = self._model(
+            rain_rate_mm_per_hr=P837_R001_MM_PER_HR["N"], availability_target=0.9999
+        )
+        got = m.total_path_loss_db(20e9, 30.0, 0.0, PropagationConditions(climate_region="N"))
+        assert got == pytest.approx(
+            region_n.total_path_loss_db(20e9, 30.0, 0.0, PropagationConditions())
+        )
+
     def test_availability_from_conditions_overrides_constructor(self) -> None:
         m = self._model(rain_rate_mm_per_hr=42.0, availability_target=0.99)
         default = m.total_path_loss_db(20e9, 30.0, 0.0, PropagationConditions())
