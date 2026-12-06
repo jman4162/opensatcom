@@ -142,6 +142,14 @@ class TestBuiltInBase:
         r = BatchRunner().run(pd.DataFrame({"tx_gain_dbi": [30.0, 36.0]}))
         assert r["eirp_dbw"][1] - r["eirp_dbw"][0] == pytest.approx(6.0, abs=1e-9)
 
+    def test_rx_noise_temperature_alias_moves_cn0(self) -> None:
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # the alias must not be overridden (and warned about)
+            r = BatchRunner().run(pd.DataFrame({"rx_noise_temp_k": [100.0, 1000.0]}))
+        assert r["cn0_dbhz"][0] - r["cn0_dbhz"][1] == pytest.approx(10.0, abs=1e-9)
+
 
 class TestNullSections:
     def test_path_through_a_null_section_is_created(self) -> None:

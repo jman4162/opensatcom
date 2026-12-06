@@ -24,20 +24,16 @@ DEFAULT_BASE_CONFIG: dict[str, Any] = {
     },
     "terminals": {
         "tx": {"name": "tx", "lat_deg": 0.0, "lon_deg": 0.0, "alt_m": 35_786e3},
-        "rx": {
-            "name": "rx",
-            "lat_deg": 0.0,
-            "lon_deg": 0.0,
-            "alt_m": 0.0,
-            "system_noise_temp_k": 290.0,
-        },
+        # The receive temperature lives in rf_chain so the rx_noise_temp_k
+        # alias varies it (a terminal system_noise_temp_k would override it).
+        "rx": {"name": "rx", "lat_deg": 0.0, "lon_deg": 0.0, "alt_m": 0.0},
     },
     "geometry": {"elev_deg": 30.0},
     "antenna": {
         "tx": {"model": "parametric", "parametric": {"gain_dbi": 30.0}},
         "rx": {"model": "parametric", "parametric": {"gain_dbi": 30.0}},
     },
-    "rf_chain": {"tx_power_w": 100.0},
+    "rf_chain": {"tx_power_w": 100.0, "rx_noise_temp_k": 290.0},
     "propagation": {"components": [{"type": "fspl"}]},
 }
 
