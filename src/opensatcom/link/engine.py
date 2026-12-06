@@ -9,7 +9,7 @@ from dataclasses import replace
 import numpy as np
 
 from opensatcom.core.constants import BOLTZMANN_DBW_PER_K_HZ
-from opensatcom.core.models import LinkInputs, LinkOutputs, PropagationConditions
+from opensatcom.core.models import LinkInputs, LinkOutputs, PropagationConditions, Terminal
 from opensatcom.core.units import lin_to_db10, w_to_dbw
 from opensatcom.link.geometry import antenna_angles, ground_terminal, terminal_look_angles
 from opensatcom.link.polarization import polarization_loss_db
@@ -18,10 +18,29 @@ from opensatcom.link.polarization import polarization_loss_db
 _POLARIZATION_TILT_DEG = {"H": 0.0, "V": 90.0, "RHCP": 45.0, "LHCP": 45.0}
 
 
-def _with_station(cond: PropagationConditions, inputs: LinkInputs) -> PropagationConditions:
-    """Fill unset station and polarization fields from the link geometry."""
-    ground = ground_terminal(inputs)
-    tilt = _POLARIZATION_TILT_DEG.get(inputs.scenario.polarization.upper())
+def station_conditions(
+    cond: PropagationConditions, ground: Terminal, polarization: str
+) -> PropagationConditions:
+    """Fill unset station and polarization fields of ``cond``.
+
+    Parameters
+    ----------
+    cond : PropagationConditions
+        Conditions as given; fields already set are kept.
+    ground : Terminal
+        Ground station: its latitude and height feed the rain height and
+        the P.618 latitude terms.
+    polarization : str
+        Polarization of the signal (``"H"``, ``"V"``, ``"RHCP"``,
+        ``"LHCP"``); sets the P.838 tilt.
+
+    Returns
+    -------
+    PropagationConditions
+        ``cond`` with ``station_lat_deg``, ``station_alt_m`` and
+        ``polarization_tilt_deg`` filled where they were None.
+    """
+    tilt = _POLARIZATION_TILT_DEG.get(polarization.upper())
     return replace(
         cond,
         station_lat_deg=cond.station_lat_deg
@@ -32,6 +51,11 @@ def _with_station(cond: PropagationConditions, inputs: LinkInputs) -> Propagatio
         if cond.polarization_tilt_deg is not None
         else tilt,
     )
+
+
+def _with_station(cond: PropagationConditions, inputs: LinkInputs) -> PropagationConditions:
+    """Fill unset station and polarization fields from the link geometry."""
+    return station_conditions(cond, ground_terminal(inputs), inputs.scenario.polarization)
 
 
 class DefaultLinkEngine:

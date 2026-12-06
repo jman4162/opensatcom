@@ -12,6 +12,7 @@ from opensatcom.core.constants import BOLTZMANN_DBW_PER_K_HZ
 from opensatcom.core.models import PropagationConditions, Terminal
 from opensatcom.core.protocols import AntennaModel
 from opensatcom.core.units import db10_to_lin, lin_to_db10
+from opensatcom.link.engine import station_conditions
 from opensatcom.link.geometry import elevation_from_off_nadir_and_range
 from opensatcom.link.polarization import polarization_loss_db
 from opensatcom.payload.beamset import BeamSet
@@ -165,6 +166,11 @@ class SimpleInterferenceModel:
                 math.hypot(victim_az_deg, victim_el_deg), range_m, rx_terminal.alt_m
             )
 
+        rx_pol = serving_beam.polarization or sc.polarization
+        # Rain height, latitude terms and tilt come from the victim station
+        # and the serving beam's polarization, as in the link engine.
+        cond = station_conditions(cond, rx_terminal, rx_pol)
+
         # Path loss (same for all beams — same satellite)
         path_loss_db = beamset.propagation.total_path_loss_db(
             sc.freq_hz, ground_elev_deg, range_m, cond
@@ -179,7 +185,6 @@ class SimpleInterferenceModel:
             eirp = beam_eirp_dbw - rf.tx_losses_db - coupling_loss_db
             return db10_to_lin(eirp) / path_loss_lin * rx_gain_lin
 
-        rx_pol = serving_beam.polarization or sc.polarization
         c_w = received_w(serving_beam.eirp_toward_dbw(victim_az_deg, victim_el_deg, sc.freq_hz))
 
         # Interference from co-channel beams (sum in linear watts)
