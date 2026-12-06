@@ -133,6 +133,60 @@ class TestPatternLookup:
         assert g[1] == pytest.approx(0.0, abs=1e-9)
         assert g[2] == pytest.approx(g[0], abs=1e-9)
 
+    @pytest.mark.parametrize(
+        "phi_grid, phi_query",
+        [
+            (np.array([0.0, 90.0]), 135.0),  # E/H cuts
+            (np.arange(0.0, 176.0, 5.0), 178.0),  # half turn without its closing row
+            (np.arange(0.0, 176.0, 5.0), 358.0),
+        ],
+    )
+    def test_cut_grid_under_half_a_turn_covers_every_phi(
+        self, phi_grid: np.ndarray, phi_query: float
+    ) -> None:
+        theta_grid = np.linspace(-90.0, 90.0, 7)
+        data = CouplingData(
+            coupling_matrix=np.zeros((1, 1), dtype=complex),
+            element_patterns=np.ones((1, theta_grid.size, phi_grid.size), dtype=complex),
+            theta_grid_deg=theta_grid,
+            phi_grid_deg=phi_grid,
+            freq_hz=10e9,
+            array_positions_m=np.array([[0.0, 0.0]]),
+        )
+        # A uniform unit pattern reads 0 dBi in every direction.
+        assert _gain(CouplingAwareAntenna(data), 30.0, phi_query) == pytest.approx(0.0, abs=1e-9)
+
+    def test_cut_grid_closing_row_is_the_mirrored_first_cut(self) -> None:
+        """(theta, phi0 + 180) reads the phi0 cut at -theta."""
+        theta_grid = np.array([-60.0, -30.0, 0.0, 30.0, 60.0])
+        patterns = np.ones((1, 5, 2), dtype=complex)
+        patterns[0, 1, 0] = 0.25  # theta = -30 on the phi = 0 cut
+        data = CouplingData(
+            coupling_matrix=np.zeros((1, 1), dtype=complex),
+            element_patterns=patterns,
+            theta_grid_deg=theta_grid,
+            phi_grid_deg=np.array([0.0, 90.0]),
+            freq_hz=10e9,
+            array_positions_m=np.array([[0.0, 0.0]]),
+        )
+        ant = CouplingAwareAntenna(data)
+        assert _gain(ant, 30.0, 180.0) == pytest.approx(20.0 * math.log10(0.25), abs=1e-9)
+        # Halfway between the phi = 90 cut (1.0) and the closing row (0.25).
+        assert _gain(ant, 30.0, 135.0) == pytest.approx(20.0 * math.log10(0.625), abs=1e-9)
+
+    def test_asymmetric_theta_cut_grid_under_half_a_turn_rejected(self) -> None:
+        theta_grid = np.array([-30.0, 0.0, 30.0, 60.0])
+        data = CouplingData(
+            coupling_matrix=np.zeros((1, 1), dtype=complex),
+            element_patterns=np.ones((1, 4, 2), dtype=complex),
+            theta_grid_deg=theta_grid,
+            phi_grid_deg=np.array([0.0, 90.0]),
+            freq_hz=10e9,
+            array_positions_m=np.array([[0.0, 0.0]]),
+        )
+        with pytest.raises(ValueError, match="symmetric"):
+            CouplingAwareAntenna(data)
+
     def test_interpolates_between_grid_points(self) -> None:
         patterns = np.ones((2, 4, 5), dtype=complex)
         patterns[:, 1, :] = 0.5  # theta = 30 deg

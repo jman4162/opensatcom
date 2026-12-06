@@ -52,6 +52,13 @@ class CouplingAwareAntenna:
     cos(phi)``, ``v = sin(theta) sin(phi)``, ``w = cos(theta)``. Element
     patterns are taken as referenced to each element's own position.
 
+    Pattern grids are interpolated linearly. A grid with theta >= 0 should
+    cover a full turn of phi (it is closed periodically). A cut-style grid
+    (signed theta) needs less: ``(theta, phi + 180)`` is read as ``(-theta,
+    phi)``, and a grid under half a turn of phi (such as E/H cuts at 0 and
+    90 deg) is closed at ``phi0 + 180`` from the mirrored first cut, which
+    needs a theta grid symmetric about 0.
+
     Frequency: the S-matrix, patterns and steering phases belong to the
     artifact's frequency; :meth:`gain_dbi` evaluates the array factor at the
     requested frequency (phase-shifter beam squint) and warns once when
@@ -133,10 +140,14 @@ class CouplingAwareAntenna:
         theta_grid = np.asarray(coupling_data.theta_grid_deg, dtype=float)
         phi_grid = np.asarray(coupling_data.phi_grid_deg, dtype=float)
         self._phi0 = float(phi_grid[0])
-        self._phi_last = float(phi_grid[-1])
-        # Cut-style grids (signed theta, half a turn of phi) describe the
-        # other half-plane through (theta, phi) = (-theta, phi - 180).
+        # Cut-style grids (signed theta, under a full turn of phi) describe
+        # the other half-plane through (theta, phi) = (-theta, phi - 180).
         self._half_plane = bool(theta_grid[0] < 0.0 and phi_grid[-1] - phi_grid[0] < 360.0 - 1e-9)
+        # Highest phi read directly; queries above it are folded. A cut grid
+        # under half a turn is closed at phi0 + 180 by the interpolator.
+        self._phi_last = (
+            max(float(phi_grid[-1]), self._phi0 + 180.0) if self._half_plane else float(phi_grid[-1])
+        )
         self._interp = self._build_interpolator(theta_grid, phi_grid, patterns, self._half_plane)
 
     @staticmethod
@@ -152,6 +163,17 @@ class CouplingAwareAntenna:
             # Close the period: queries are folded into [phi0, phi0 + 360).
             phi_grid = np.concatenate([phi_grid, [phi_grid[0] + 360.0]])
             values = np.concatenate([values, values[:, :1]], axis=1)
+        elif half_plane and span < 180.0 - 1e-9:
+            # Close the half turn: (theta, phi0 + 180) is (-theta, phi0), so
+            # phi between the last cut and phi0 + 180 interpolates toward the
+            # mirrored first cut instead of falling outside the grid.
+            if not np.allclose(theta_grid, -theta_grid[::-1]):
+                raise ValueError(
+                    f"a signed-theta (cut) grid spanning {span:g} deg of phi needs a theta "
+                    f"grid symmetric about 0 to close the half turn"
+                )
+            phi_grid = np.concatenate([phi_grid, [phi_grid[0] + 180.0]])
+            values = np.concatenate([values, values[::-1, :1]], axis=1)
         return RegularGridInterpolator(
             (theta_grid, phi_grid), values, method="linear", bounds_error=False, fill_value=0.0
         )
