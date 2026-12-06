@@ -98,3 +98,9 @@ class TestSobolSamplingContract:
         with pytest.warns(DeprecationWarning, match="generate_sobol_samples"):
             df = generate_saltelli_samples({"x": (0.0, 1.0)}, n=8)
         assert len(df) == 8 * 3
+
+    def test_saltelli_alias_rounds_n_up_to_a_power_of_two(self) -> None:
+        # 0.7 accepted any n here; the alias keeps working with a warning.
+        with pytest.warns(DeprecationWarning), pytest.warns(UserWarning, match="512"):
+            df = generate_saltelli_samples({"x": (0.0, 1.0)}, n=500)
+        assert len(df) == 512 * 3

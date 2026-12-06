@@ -94,7 +94,10 @@ def generate_saltelli_samples(
     """Deprecated alias of :func:`generate_sobol_samples`.
 
     ``SALib.sample.saltelli`` is deprecated upstream; this calls the Sobol
-    sampler, which uses the same design.
+    sampler, which uses the same design. The Sobol sampler needs ``n`` to
+    be a power of two, so any other ``n`` (accepted by earlier versions)
+    is rounded up, with a warning. :func:`compute_sobol_indices` takes the
+    sample count from the results, so the rounded design analyzes as is.
     """
     import warnings
 
@@ -103,6 +106,14 @@ def generate_saltelli_samples(
         DeprecationWarning,
         stacklevel=2,
     )
+    if n >= 1 and n & (n - 1):
+        rounded = 1 << (n - 1).bit_length()
+        warnings.warn(
+            f"n = {n} is not a power of two; using n = {rounded} for the Sobol design",
+            UserWarning,
+            stacklevel=2,
+        )
+        n = rounded
     return generate_sobol_samples(param_space, n)
 
 
