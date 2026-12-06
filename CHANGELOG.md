@@ -45,9 +45,17 @@ review. Many results change; the breaking changes come first.
 - **Strict configs.** Every config section forbids unknown keys. Removed keys
   that did nothing: `antenna.*.pam.impairments`, `coupling.metadata_path`,
   `modem.curves`, `world.trajectories` and the unused handover settings in
-  `world.ops_policy`. `rf_chain.stages` together with explicit
+  `world.ops_policy`. `rf_chain.stages` together with non-zero
   `tx_losses_db`/`rx_noise_temp_k`, `model: pam` without a `pam` section, and
-  a section for the model not selected are errors.
+  a section for the model not selected are errors. Combinations that used to
+  fail mid-run are schema errors too (exit status 2): no receive system
+  temperature (terminal, `rf_chain.rx_noise_temp_k` or `stages`),
+  `throughput_mbps` without an enabled modem or with `required_value <= 0`,
+  `nadir` pointing on the ground end or `fixed` on the space end, and
+  `coupling.freq_hz` with the `.npz` source.
+- **`opensatcom beammap` requires `scenario.direction: downlink`.** The
+  interference model evaluates forward beams at ground points; on an uplink it
+  used the satellite as the victim terminal.
 - **Proportional-fair scheduler** solves weighted proportional fairness with
   demand caps (water-filling, work-conserving); the old split was proportional
   to demand. Negative priorities raise.
@@ -57,7 +65,8 @@ review. Many results change; the breaking changes come first.
   given; `report_render_snapshot` writes only under `OPENSATCOM_MCP_OUTPUT_DIR`
   (default: the working directory).
 - **`opensatcom report --format pdf`** is no longer accepted (it wrote HTML).
-- `generate_saltelli_samples` is deprecated in favour of `generate_sobol_samples`.
+- `generate_saltelli_samples` is deprecated in favour of `generate_sobol_samples`;
+  it rounds an `n` that is not a power of two up, with a warning.
 
 ### Fixed
 
@@ -90,11 +99,15 @@ review. Many results change; the breaking changes come first.
   policy, `world.enabled`, `reports.include_plots`, `project.seed`.
 - `ParametricAntenna` implements `scan_loss_model: cosine`; `PamArrayAntenna`
   applies the projected-aperture loss in both beam modes.
-- Coupling patterns are interpolated linearly with phi folded into the grid, the
-  array factor uses the requested frequency and element z, and
-  `active_reflection`/`mismatch_loss_db` expose the active reflection.
+- Coupling patterns are interpolated linearly with phi folded into the grid
+  (cut-style grids under half a turn of phi are closed at phi0 + 180 from the
+  mirrored first cut), the array factor uses the requested frequency and
+  element z, and `active_reflection`/`mismatch_loss_db` expose the active
+  reflection.
 - `rf_chain.tx_losses_db` reduces every beam's EIRP; duplicate beam ids are
   rejected; points beyond the limb are skipped with a warning.
+- `config_snapshot.yaml` records every value the run used, defaults included,
+  and loads back with `load_config`.
 - Reports escape user strings, label units from the key suffix and show the
   installed version; `opensatcom report` on mission results shows the
   visibility summary.
@@ -115,7 +128,8 @@ review. Many results change; the breaking changes come first.
   `opensatcom.link.geometry` (look angles from terminal positions, per-antenna
   angles); `AntennaPointing`; `DefaultLinkEngine.evaluate_terminals`.
 - `PropagationConditions.station_lat_deg`, `station_alt_m` and
-  `polarization_tilt_deg`, filled by the engine from the ground terminal.
+  `polarization_tilt_deg`, filled from the ground terminal by the link engine
+  and the beam-map interference model (`link.engine.station_conditions`).
 - `WorldSimOutputs.visible_mask`; `opensatcom.world.sim.link_visible` and
   `summarize_service`; the mission parquet records `visible`,
   `throughput_mbps` and `selected_modcod`.
