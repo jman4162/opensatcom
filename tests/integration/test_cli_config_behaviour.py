@@ -261,7 +261,8 @@ class TestBeammapDirection:
         example = Path(__file__).resolve().parents[2] / "examples" / "multibeam_config.yaml"
         cfg = yaml.safe_load(example.read_text())
         cfg["scenario"]["direction"] = "uplink"
-        cfg["terminals"]["tx"], cfg["terminals"]["rx"] = cfg["terminals"]["rx"], cfg["terminals"]["tx"]
+        terminals = cfg["terminals"]
+        terminals["tx"], terminals["rx"] = terminals["rx"], terminals["tx"]
         with pytest.raises(SystemExit) as exc:
             cmd_beammap(argparse.Namespace(config=str(_write(tmp_path, cfg))))
         assert exc.value.code == 2

@@ -145,9 +145,9 @@ class CouplingAwareAntenna:
         self._half_plane = bool(theta_grid[0] < 0.0 and phi_grid[-1] - phi_grid[0] < 360.0 - 1e-9)
         # Highest phi read directly; queries above it are folded. A cut grid
         # under half a turn is closed at phi0 + 180 by the interpolator.
-        self._phi_last = (
-            max(float(phi_grid[-1]), self._phi0 + 180.0) if self._half_plane else float(phi_grid[-1])
-        )
+        self._phi_last = float(phi_grid[-1])
+        if self._half_plane:
+            self._phi_last = max(self._phi_last, self._phi0 + 180.0)
         self._interp = self._build_interpolator(theta_grid, phi_grid, patterns, self._half_plane)
 
     @staticmethod
