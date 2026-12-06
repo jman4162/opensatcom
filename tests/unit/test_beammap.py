@@ -137,3 +137,27 @@ class TestBeamMap:
         assert "B1" in summary
         assert summary["B0"]["points_served"] == 1.0
         assert summary["B1"]["points_served"] == 1.0
+
+
+class TestFixedRangeOffEarth:
+    def test_points_without_a_ground_intersection_are_skipped(self) -> None:
+        import pytest
+
+        from opensatcom.core.models import PropagationConditions, Terminal
+
+        grid = np.arange(-10.0, 11.0, 5.0)
+        with pytest.warns(UserWarning, match="left out"):
+            bm = compute_beam_map(
+                _make_2beam_beamset(),
+                grid,
+                grid,
+                ParametricAntenna(gain_dbi=35.0),
+                Terminal("ut", 0.0, 0.0, 0.0, system_noise_temp_k=500.0),
+                37_000e3,
+                PropagationConditions(),
+            )
+        # (10, 10) is 14.1 deg off nadir: 37000 km * sin(14.1 deg) > R_earth.
+        kept = {(p.az_deg, p.el_deg) for p in bm.points}
+        assert (0.0, 0.0) in kept
+        assert (10.0, 10.0) not in kept
+        assert 0 < len(kept) < grid.size**2

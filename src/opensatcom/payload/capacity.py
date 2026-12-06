@@ -11,7 +11,7 @@ import numpy as np
 from opensatcom.antenna.angles import angular_separation_deg, grid_to_antenna_angles
 from opensatcom.core.models import PropagationConditions, Terminal
 from opensatcom.core.protocols import AntennaModel
-from opensatcom.link.geometry import ground_point_from_off_nadir
+from opensatcom.link.geometry import elevation_from_off_nadir_and_range, ground_point_from_off_nadir
 from opensatcom.payload.beammap import BeamMap, BeamMapPoint
 from opensatcom.payload.beamset import BeamSet
 from opensatcom.payload.interference import SimpleInterferenceModel
@@ -90,8 +90,9 @@ def compute_beam_map(
         Victim terminal (noise temperature and ground height).
     range_m : float or None
         A fixed slant range for every point. The propagation elevation at
-        each point then follows from its off-nadir angle and this range.
-        Give either this or ``sat_alt_m``.
+        each point then follows from its off-nadir angle and this range;
+        points with no ground intersection at that range are left out,
+        with a warning. Give either this or ``sat_alt_m``.
     cond : PropagationConditions or None
         Propagation conditions (default: clear sky).
     beam_selection : str
@@ -129,17 +130,21 @@ def compute_beam_map(
             az_f = float(az)
             el_f = float(el)
 
-            ground_elev: float | None = None
-            point_range = range_m
-            if sat_alt_m is not None:
-                try:
+            off_nadir = math.hypot(az_f, el_f)
+            try:
+                if sat_alt_m is not None:
                     ground_elev, point_range = ground_point_from_off_nadir(
-                        math.hypot(az_f, el_f), sat_alt_m, rx_terminal.alt_m
+                        off_nadir, sat_alt_m, rx_terminal.alt_m
                     )
-                except ValueError:
-                    off_earth += 1
-                    continue
-            assert point_range is not None
+                else:
+                    assert range_m is not None
+                    point_range = range_m
+                    ground_elev = elevation_from_off_nadir_and_range(
+                        off_nadir, range_m, rx_terminal.alt_m
+                    )
+            except ValueError:
+                off_earth += 1
+                continue
 
             serving_id = _select_serving_beam(beamset, az_f, el_f, f_hz, beam_selection)
             result = model.evaluate(
@@ -157,9 +162,13 @@ def compute_beam_map(
             points.append(BeamMapPoint(az_f, el_f, serving_id, result))
 
     if off_earth:
+        where = (
+            f"lie beyond the Earth's limb from {sat_alt_m:g} m"
+            if sat_alt_m is not None
+            else f"have no ground intersection at {range_m:g} m range"
+        )
         warnings.warn(
-            f"{off_earth} grid point(s) lie beyond the Earth's limb from {sat_alt_m:g} m "
-            "and were left out of the beam map",
+            f"{off_earth} grid point(s) {where} and were left out of the beam map",
             UserWarning,
             stacklevel=2,
         )
