@@ -16,12 +16,14 @@ import yaml
 from opensatcom.cli.main import (
     build_parser,
     cmd_batch,
+    cmd_beammap,
     cmd_doe,
     cmd_mission,
     cmd_report,
     cmd_run,
 )
 from opensatcom.core.constants import EARTH_RADIUS_M
+from opensatcom.io.config_loader import load_config
 
 BASE: dict[str, Any] = {
     "project": {"name": "cli", "seed": 42},
@@ -222,3 +224,32 @@ class TestReportCommand:
         with pytest.raises(SystemExit):
             build_parser().parse_args(["--version"])
         assert capsys.readouterr().out.strip() == f"opensatcom {opensatcom.__version__}"
+
+
+def _snapshot(tmp_path: Path) -> Path:
+    (run_dir,) = (tmp_path / "runs").iterdir()
+    return run_dir / "config_snapshot.yaml"
+
+
+@pytest.mark.integration
+class TestConfigSnapshotReloads:
+    """A run's config_snapshot.yaml is itself a valid config."""
+
+    def test_run_with_rf_stages(self, tmp_path: Path) -> None:
+        cfg = copy.deepcopy(BASE)
+        cfg["rf_chain"] = {
+            "tx_power_w": 200.0,
+            "stages": [{"name": "lna", "gain_db": 30.0, "nf_db": 1.0}],
+        }
+        del cfg["terminals"]["rx"]["system_noise_temp_k"]
+        cmd_run(argparse.Namespace(config=str(_write(tmp_path, cfg))))
+        reloaded = load_config(_snapshot(tmp_path))
+        assert reloaded.rf_chain.stages is not None
+
+    def test_beammap_with_grid_ranges(self, tmp_path: Path) -> None:
+        example = Path(__file__).resolve().parents[2] / "examples" / "multibeam_config.yaml"
+        cfg = yaml.safe_load(example.read_text())
+        cmd_beammap(argparse.Namespace(config=str(_write(tmp_path, cfg))))
+        reloaded = load_config(_snapshot(tmp_path))
+        assert reloaded.payload is not None
+        assert tuple(reloaded.payload.grid_az_range) == tuple(cfg["payload"]["grid_az_range"])

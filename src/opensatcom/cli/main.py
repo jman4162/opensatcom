@@ -152,7 +152,7 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     # Save artifacts
     ctx = RunContext(output_dir=cfg.project.output_dir, run_id=cfg.project.name)
-    ctx.save_config_snapshot(cfg.model_dump())
+    ctx.save_config_snapshot(cfg.model_dump(mode="json"))
 
     row: dict[str, Any] = {
         "elev_deg": elev_deg,
@@ -259,7 +259,7 @@ def cmd_mission(args: argparse.Namespace) -> None:
 
     # Save artifacts
     ctx = RunContext(output_dir=cfg.project.output_dir, run_id=cfg.project.name)
-    ctx.save_config_snapshot(cfg.model_dump())
+    ctx.save_config_snapshot(cfg.model_dump(mode="json"))
 
     results_dict: dict[str, Any] = {
         "time_s": out.times_s,
@@ -404,7 +404,7 @@ def cmd_beammap(args: argparse.Namespace) -> None:
 
     # Save artifacts
     ctx = RunContext(output_dir=cfg.project.output_dir, run_id=cfg.project.name)
-    ctx.save_config_snapshot(cfg.model_dump())
+    ctx.save_config_snapshot(cfg.model_dump(mode="json"))
     ctx.save_beammap_parquet(beam_map.to_dataframe())
 
     render_beammap_report(

@@ -212,7 +212,8 @@ class RFChainSection(_Strict):
     """RF chain configuration (power, losses, noise, optional cascaded stages).
 
     With ``stages`` the cascade sets the losses and noise temperature, so
-    ``tx_losses_db`` and ``rx_noise_temp_k`` must not be given as well.
+    ``tx_losses_db`` and ``rx_noise_temp_k`` must stay at zero (a run's
+    ``config_snapshot.yaml`` writes the zeros out explicitly).
     """
 
     tx_power_w: float = Field(gt=0.0)
@@ -223,7 +224,9 @@ class RFChainSection(_Strict):
     @model_validator(mode="after")
     def _stages_or_scalars(self) -> RFChainSection:
         if self.stages:
-            both = {"tx_losses_db", "rx_noise_temp_k"} & self.model_fields_set
+            both = {
+                name for name in ("tx_losses_db", "rx_noise_temp_k") if getattr(self, name) != 0.0
+            }
             if both:
                 raise ValueError(
                     f"rf_chain.stages sets the losses and noise temperature; "
