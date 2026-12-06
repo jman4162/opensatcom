@@ -4,7 +4,7 @@ All notable changes to this project are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/) (pre-1.0: minor versions may break).
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-06
 
 This release corrects physics and wiring defects found in an adversarial
 review. Many results change; the breaking changes come first.
