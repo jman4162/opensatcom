@@ -65,10 +65,11 @@ def render_mission_report(
     plots_html = ""
     plotly_html = ""
 
+    valid = ~outages_mask
+
     if include_plots:
         # Margin vs time
         fig, ax = plt.subplots(figsize=(10, 4))
-        valid = ~outages_mask
         ax.plot(times_s[valid], margin_db[valid], "b-", linewidth=1.5, label="Margin")
         if np.any(outages_mask):
             ax.axhspan(-100, 0, alpha=0.1, color="red", label="Outage region")
