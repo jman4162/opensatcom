@@ -124,6 +124,14 @@ review. Many results change; the breaking changes come first.
 
 ### Added
 
+- `opensatcom.interop.run_link`, registered as the `opensatcom-link` engine in
+  the `sysml2kit.engines` entry-point group: one snapshot link budget from a
+  ProjectConfig-shaped payload plus a `snapshot` section (`elev_deg`, and
+  optionally `az_deg`, `range_m`, `rain_rate_mm_per_hr` as R0.01,
+  `availability_target`). It returns flat scalar metrics with `margin_db`
+  renamed `link_margin_db` (the phased-array-systems key) and the itemized
+  breakdown merged in. Unknown snapshot keys, and a rain rate or availability
+  target with no propagation component to use it, are errors.
 - `opensatcom.geometry.frames` (WGS84, ENU, GMST, TEME to ECEF) and
   `opensatcom.link.geometry` (look angles from terminal positions, per-antenna
   angles); `AntennaPointing`; `DefaultLinkEngine.evaluate_terminals`.
