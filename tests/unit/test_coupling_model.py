@@ -174,11 +174,32 @@ class TestPatternLookup:
         # Halfway between the phi = 90 cut (1.0) and the closing row (0.25).
         assert _gain(ant, 30.0, 135.0) == pytest.approx(20.0 * math.log10(0.625), abs=1e-9)
 
-    def test_asymmetric_theta_cut_grid_under_half_a_turn_rejected(self) -> None:
-        theta_grid = np.array([-30.0, 0.0, 30.0, 60.0])
+    @pytest.mark.parametrize(
+        "theta_grid, phi_grid, phi_query",
+        [
+            (np.linspace(-30.0, 90.0, 9), np.linspace(0.0, 180.0, 5), 270.0),
+            (np.linspace(-5.0, 90.0, 20), np.arange(0.0, 356.0, 5.0), 357.0),
+        ],
+    )
+    def test_signed_theta_without_a_mirror_range_is_not_folded(
+        self, theta_grid: np.ndarray, phi_grid: np.ndarray, phi_query: float
+    ) -> None:
+        """Folding (60, phi) to (-60, phi - 180) needs -60 on the grid."""
         data = CouplingData(
             coupling_matrix=np.zeros((1, 1), dtype=complex),
-            element_patterns=np.ones((1, 4, 2), dtype=complex),
+            element_patterns=np.ones((1, theta_grid.size, phi_grid.size), dtype=complex),
+            theta_grid_deg=theta_grid,
+            phi_grid_deg=phi_grid,
+            freq_hz=10e9,
+            array_positions_m=np.array([[0.0, 0.0]]),
+        )
+        assert _gain(CouplingAwareAntenna(data), 60.0, phi_query) == pytest.approx(0.0, abs=1e-9)
+
+    def test_misaligned_theta_cut_grid_under_half_a_turn_rejected(self) -> None:
+        theta_grid = np.array([-60.0, -20.0, 0.0, 30.0, 60.0])  # mirrors the range, not the samples
+        data = CouplingData(
+            coupling_matrix=np.zeros((1, 1), dtype=complex),
+            element_patterns=np.ones((1, 5, 2), dtype=complex),
             theta_grid_deg=theta_grid,
             phi_grid_deg=np.array([0.0, 90.0]),
             freq_hz=10e9,

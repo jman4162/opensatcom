@@ -53,11 +53,13 @@ class CouplingAwareAntenna:
     patterns are taken as referenced to each element's own position.
 
     Pattern grids are interpolated linearly. A grid with theta >= 0 should
-    cover a full turn of phi (it is closed periodically). A cut-style grid
-    (signed theta) needs less: ``(theta, phi + 180)`` is read as ``(-theta,
-    phi)``, and a grid under half a turn of phi (such as E/H cuts at 0 and
-    90 deg) is closed at ``phi0 + 180`` from the mirrored first cut, which
-    needs a theta grid symmetric about 0.
+    cover a full turn of phi (it is closed periodically). A cut-style grid,
+    whose negative theta range mirrors the positive one, needs less:
+    ``(theta, phi + 180)`` is read as ``(-theta, phi)``, and a grid under
+    half a turn of phi (such as E/H cuts at 0 and 90 deg) is closed at
+    ``phi0 + 180`` from the mirrored first cut, which needs theta samples
+    symmetric about 0. Other signed-theta grids are closed periodically
+    like theta >= 0 grids.
 
     Frequency: the S-matrix, patterns and steering phases belong to the
     artifact's frequency; :meth:`gain_dbi` evaluates the array factor at the
@@ -140,9 +142,15 @@ class CouplingAwareAntenna:
         theta_grid = np.asarray(coupling_data.theta_grid_deg, dtype=float)
         phi_grid = np.asarray(coupling_data.phi_grid_deg, dtype=float)
         self._phi0 = float(phi_grid[0])
-        # Cut-style grids (signed theta, under a full turn of phi) describe
-        # the other half-plane through (theta, phi) = (-theta, phi - 180).
-        self._half_plane = bool(theta_grid[0] < 0.0 and phi_grid[-1] - phi_grid[0] < 360.0 - 1e-9)
+        # Cut-style grids (signed theta whose negative range mirrors the
+        # positive one, under a full turn of phi) describe the other
+        # half-plane through (theta, phi) = (-theta, phi - 180). Other grids,
+        # including a full turn with a little negative theta, wrap in phi.
+        self._half_plane = bool(
+            theta_grid[0] < 0.0
+            and theta_grid[0] <= -theta_grid[-1] + 1e-9
+            and phi_grid[-1] - phi_grid[0] < 360.0 - 1e-9
+        )
         # Highest phi read directly; queries above it are folded. A cut grid
         # under half a turn is closed at phi0 + 180 by the interpolator.
         self._phi_last = float(phi_grid[-1])
