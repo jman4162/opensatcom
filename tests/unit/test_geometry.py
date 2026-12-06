@@ -8,6 +8,10 @@ from opensatcom.geometry.slant import elevation_deg, slant_range_m
 
 
 class TestSlantRange:
+    def test_satellite_at_terminal_height_rejected(self) -> None:
+        with pytest.raises(ValueError, match="above"):
+            slant_range_m(50.0, 50.0, 40.0)
+
     def test_geo_nadir(self) -> None:
         """GEO satellite at 90° elevation (nadir) — slant range equals altitude."""
         geo_alt_m = 35_786_000.0

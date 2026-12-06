@@ -136,3 +136,46 @@ def test_engine_entry_point_declared():
         project = tomllib.load(fh)["project"]
     engines = project["entry-points"]["sysml2kit.engines"]
     assert engines["opensatcom-link"] == "opensatcom.interop:run_link"
+
+
+@pytest.mark.parametrize("availability", [99.9, 1.0, 0.0, -0.5])
+def test_availability_target_must_be_a_fraction(payload, availability):
+    payload["propagation"]["components"].append({"type": "rain", "rain_rate_mm_per_hr": 40.0})
+    payload["snapshot"]["availability_target"] = availability
+    with pytest.raises(ValueError, match="availability_target"):
+        run_link(payload)
+
+
+def test_negative_rain_rate_rejected(payload):
+    payload["propagation"]["components"].append({"type": "rain", "rain_rate_mm_per_hr": 40.0})
+    payload["snapshot"]["rain_rate_mm_per_hr"] = -5.0
+    with pytest.raises(ValueError, match="rain_rate_mm_per_hr"):
+        run_link(payload)
+
+
+def test_space_terminal_at_ground_height_rejected(payload):
+    payload["terminals"]["tx"]["alt_m"] = 50.0  # same height as the ground terminal
+    with pytest.raises(ValueError, match="above"):
+        run_link(payload)
+
+
+def test_geometry_section_supplies_the_snapshot_defaults(payload):
+    payload["geometry"] = {"elev_deg": 25.0, "az_deg": 180.0}
+    del payload["snapshot"]
+    metrics = run_link(payload)
+    assert metrics["elev_deg"] == 25.0
+    assert metrics["az_deg"] == 180.0
+    assert metrics["range_m"] == pytest.approx(_slant_range(50.0, 550e3, 25.0), rel=1e-12)
+
+
+def test_snapshot_values_override_the_geometry_section(payload):
+    payload["geometry"] = {"elev_deg": 25.0, "az_deg": 180.0}
+    metrics = run_link(payload)  # snapshot sets elev_deg = 40 only
+    assert metrics["elev_deg"] == 40.0
+    assert metrics["az_deg"] == 180.0
+
+
+def test_azimuth_is_reported(payload):
+    assert run_link(payload)["az_deg"] == 0.0
+    payload["snapshot"]["az_deg"] = 90.0
+    assert run_link(payload)["az_deg"] == 90.0

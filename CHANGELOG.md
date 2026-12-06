@@ -73,8 +73,9 @@ review. Many results change; the breaking changes come first.
 - SGP4 states are rotated from TEME to Earth-fixed (GMST, IAU-82) and stations
   use WGS84; a GEO satellite no longer sweeps 98 degrees of elevation per day, and
   Doppler uses the Earth-fixed velocity.
-- Uplinks pass the ground altitude first to `slant_range_m`; TLE missions use
-  the ground terminal as the station.
+- Uplinks pass the ground altitude first to `slant_range_m`, which rejects a
+  satellite that is not above the terminal (a zero-length path gave margins of
+  hundreds of dB); TLE missions use the ground terminal as the station.
 - `required_metric: throughput_mbps` yields 10 log10(throughput / required) and
   needs a modem; `Scenario` validates direction, polarization and metric names.
 - The ACM hold time no longer freezes reused modems at their first ModCod; the
@@ -129,9 +130,11 @@ review. Many results change; the breaking changes come first.
   ProjectConfig-shaped payload plus a `snapshot` section (`elev_deg`, and
   optionally `az_deg`, `range_m`, `rain_rate_mm_per_hr` as R0.01,
   `availability_target`). It returns flat scalar metrics with `margin_db`
-  renamed `link_margin_db` (the phased-array-systems key) and the itemized
-  breakdown merged in. Unknown snapshot keys, and a rain rate or availability
-  target with no propagation component to use it, are errors.
+  renamed `link_margin_db` (the phased-array-systems key), the geometry used
+  and the itemized breakdown merged in. A `geometry` section supplies the
+  elevation and azimuth defaults. Unknown snapshot keys, out-of-range values,
+  and a rain rate or availability target with no propagation component to use
+  it, are errors.
 - `opensatcom.geometry.frames` (WGS84, ENU, GMST, TEME to ECEF) and
   `opensatcom.link.geometry` (look angles from terminal positions, per-antenna
   angles); `AntennaPointing`; `DefaultLinkEngine.evaluate_terminals`.

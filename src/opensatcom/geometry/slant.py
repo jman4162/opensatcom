@@ -27,13 +27,14 @@ def slant_range_m(terminal_alt_m: float, sat_alt_m: float, elev_deg: float) -> f
     Raises
     ------
     ValueError
-        If the satellite is below the terminal (arguments swapped, or a
-        space terminal passed as the ground end).
+        If the satellite is not above the terminal (arguments swapped, a
+        space terminal passed as the ground end, or both at one height,
+        which gives a zero-length path).
     """
-    if sat_alt_m < terminal_alt_m:
+    if sat_alt_m <= terminal_alt_m:
         raise ValueError(
-            f"sat_alt_m ({sat_alt_m:g} m) is below terminal_alt_m ({terminal_alt_m:g} m): "
-            "pass the ground terminal's altitude first"
+            f"sat_alt_m ({sat_alt_m:g} m) is not above terminal_alt_m ({terminal_alt_m:g} m): "
+            "pass the ground terminal's altitude first, and place the satellite above it"
         )
     r_t = EARTH_RADIUS_M + terminal_alt_m
     r_s = EARTH_RADIUS_M + sat_alt_m
