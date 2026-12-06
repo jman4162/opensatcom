@@ -377,6 +377,11 @@ def cmd_beammap(args: argparse.Namespace) -> None:
 
     if cfg.payload is None:
         _fail("'payload' section required for beammap command")
+    if cfg.scenario.direction != "downlink":
+        _fail(
+            "beammap evaluates the forward (downlink) beams at ground points; "
+            "set scenario.direction to 'downlink'"
+        )
 
     beamset = build_beamset_from_config(cfg)
     grid_az, grid_el = build_beam_grid(cfg)
@@ -385,9 +390,9 @@ def cmd_beammap(args: argparse.Namespace) -> None:
     rx_antenna = _build_antenna(cfg.antenna.rx)
     rx_terminal = _build_terminal(cfg.terminals.rx)
 
-    # The payload is the space terminal: tx on a downlink, rx on an uplink.
-    # Each grid point gets its own ground elevation and slant range.
-    space_cfg = cfg.terminals.tx if cfg.scenario.direction == "downlink" else cfg.terminals.rx
+    # The payload is the space (tx) terminal of the downlink. Each grid
+    # point gets its own ground elevation and slant range.
+    space_cfg = cfg.terminals.tx
     modem = _build_modem(cfg.modem) if cfg.modem is not None and cfg.modem.enabled else None
 
     beam_map = compute_beam_map(

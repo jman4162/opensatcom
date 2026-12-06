@@ -94,7 +94,7 @@ opensatcom beammap config.yaml
 
 | Argument | Description |
 |----------|-------------|
-| `config` | Path to YAML config file (must include `payload` section) |
+| `config` | Path to YAML config file (must include `payload` section and `scenario.direction: downlink`) |
 
 Each grid point gets its own elevation and slant range from the space
 terminal's altitude. Margins and throughput use C/(N0+I0): only beams on the

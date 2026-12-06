@@ -253,3 +253,16 @@ class TestConfigSnapshotReloads:
         reloaded = load_config(_snapshot(tmp_path))
         assert reloaded.payload is not None
         assert tuple(reloaded.payload.grid_az_range) == tuple(cfg["payload"]["grid_az_range"])
+
+
+@pytest.mark.integration
+class TestBeammapDirection:
+    def test_uplink_is_rejected(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        example = Path(__file__).resolve().parents[2] / "examples" / "multibeam_config.yaml"
+        cfg = yaml.safe_load(example.read_text())
+        cfg["scenario"]["direction"] = "uplink"
+        cfg["terminals"]["tx"], cfg["terminals"]["rx"] = cfg["terminals"]["rx"], cfg["terminals"]["tx"]
+        with pytest.raises(SystemExit) as exc:
+            cmd_beammap(argparse.Namespace(config=str(_write(tmp_path, cfg))))
+        assert exc.value.code == 2
+        assert "downlink" in capsys.readouterr().err
