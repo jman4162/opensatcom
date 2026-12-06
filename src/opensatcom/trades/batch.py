@@ -141,8 +141,8 @@ def apply_case(base: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
     Raises
     ------
     ValueError
-        If a name is neither an alias nor a dotted path, or a list index
-        in a path is out of range.
+        If a name is neither an alias nor a dotted path, a list index in
+        a path is out of range, or a path descends through a value.
     """
     result = copy.deepcopy(base)
     for name, value in case.items():
@@ -152,7 +152,16 @@ def apply_case(base: dict[str, Any], case: dict[str, Any]) -> dict[str, Any]:
             if isinstance(node, list):
                 node = _list_item(node, key, keys[: depth + 1], name)
             else:
-                node = node.setdefault(key, {})
+                child = node.get(key)
+                if child is None:
+                    # Absent, or an optional section left null in the base.
+                    child = node[key] = {}
+                elif not isinstance(child, (dict, list)):
+                    raise ValueError(
+                        f"parameter {name!r}: {'.'.join(keys[: depth + 1])} is a value, "
+                        f"not a section"
+                    )
+                node = child
         leaf = keys[-1]
         if isinstance(node, list):
             index = _list_index(node, leaf, keys, name)

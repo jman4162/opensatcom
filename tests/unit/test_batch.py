@@ -141,3 +141,17 @@ class TestBuiltInBase:
     def test_gain_aliases(self) -> None:
         r = BatchRunner().run(pd.DataFrame({"tx_gain_dbi": [30.0, 36.0]}))
         assert r["eirp_dbw"][1] - r["eirp_dbw"][0] == pytest.approx(6.0, abs=1e-9)
+
+
+class TestNullSections:
+    def test_path_through_a_null_section_is_created(self) -> None:
+        from opensatcom.trades.batch import apply_case
+
+        merged = apply_case({"geometry": None}, {"geometry.elev_deg": 30.0})
+        assert merged == {"geometry": {"elev_deg": 30.0}}
+
+    def test_path_through_a_scalar_is_rejected(self) -> None:
+        from opensatcom.trades.batch import apply_case
+
+        with pytest.raises(ValueError, match="rf_chain.tx_power_w"):
+            apply_case({"rf_chain": {"tx_power_w": 10.0}}, {"rf_chain.tx_power_w.x": 1.0})
