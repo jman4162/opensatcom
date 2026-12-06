@@ -28,7 +28,7 @@ def _make_rx_terminal() -> Terminal:
 
 
 def _make_rf() -> RFChainModel:
-    return RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
+    return RFChainModel(tx_power_w=1000.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
 
 
 class TestInterferenceResult:
@@ -78,7 +78,8 @@ class TestSimpleInterferenceModel:
         beam = Beam("B0", 0.0, 0.0, 100.0, ant)
         sc = _make_scenario()
         prop = CompositePropagation([FreeSpacePropagation()])
-        rf = _make_rf()
+        # One beam carrying the whole payload power, as the engine's rf chain.
+        rf = RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
         bs = BeamSet([beam], sc, prop, rf)
 
         # Interference model
@@ -204,3 +205,42 @@ class TestSimpleInterferenceModel:
 
         # SINR should be ~0 dB (equal signal and interference)
         assert result.sinr_db == pytest.approx(0.0, abs=0.01)
+
+
+class TestInterferenceRainStation:
+    def test_rain_fade_uses_victim_station_and_polarization(self) -> None:
+        """Beam-map rain matches the link engine: same latitude, height, tilt."""
+        from opensatcom.core.models import LinkInputs
+        from opensatcom.link.engine import DefaultLinkEngine
+        from opensatcom.propagation.rain import RainAttenuationP618
+
+        ant = ParametricAntenna(gain_dbi=35.0)
+        beam = Beam("B0", 0.0, 0.0, 100.0, ant)
+        sc = Scenario("dl", "downlink", 30e9, 200e6, "V", "ebn0_db", 6.0)
+        prop = CompositePropagation(
+            [FreeSpacePropagation(), RainAttenuationP618(rain_rate_mm_per_hr=60.0)]
+        )
+        rf = RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
+        bs = BeamSet([beam], sc, prop, rf)
+        rx_ant = ParametricAntenna(gain_dbi=35.0)
+        # Tropical station: rain height and tilt differ from the 45 deg / circular fallbacks.
+        rx_term = Terminal("ut", 5.0, 0.0, 50.0, system_noise_temp_k=500.0)
+
+        result = SimpleInterferenceModel().evaluate(
+            bs, "B0", 0.0, 0.0, 1200e3, rx_ant, rx_term, PropagationConditions(),
+            ground_elev_deg=30.0,
+        )
+        link_inputs = LinkInputs(
+            tx_terminal=Terminal("sat", 5.0, 0.0, 550e3),
+            rx_terminal=rx_term,
+            scenario=sc,
+            tx_antenna=ant,
+            rx_antenna=rx_ant,
+            propagation=prop,
+            rf_chain=rf,
+        )
+        link_out = DefaultLinkEngine().evaluate_snapshot(
+            elev_deg=30.0, az_deg=0.0, range_m=1200e3,
+            inputs=link_inputs, cond=PropagationConditions(),
+        )
+        assert result.cn0_dbhz == pytest.approx(link_out.cn0_dbhz, abs=0.01)

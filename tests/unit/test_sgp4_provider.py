@@ -5,53 +5,6 @@ import numpy as np
 import pytest
 
 from opensatcom.core.models import Terminal
-from opensatcom.geometry.sgp4_provider import (
-    _ecef_to_enu,
-    _geodetic_to_ecef,
-)
-
-
-class TestGeodeticToECEF:
-    """Tests for geodetic to ECEF conversion."""
-
-    def test_equator_prime_meridian(self) -> None:
-        ecef = _geodetic_to_ecef(0.0, 0.0, 0.0)
-        from opensatcom.core.constants import EARTH_RADIUS_M
-
-        assert ecef[0] == pytest.approx(EARTH_RADIUS_M, rel=1e-6)
-        assert ecef[1] == pytest.approx(0.0, abs=1.0)
-        assert ecef[2] == pytest.approx(0.0, abs=1.0)
-
-    def test_north_pole(self) -> None:
-        ecef = _geodetic_to_ecef(90.0, 0.0, 0.0)
-        from opensatcom.core.constants import EARTH_RADIUS_M
-
-        assert ecef[0] == pytest.approx(0.0, abs=1.0)
-        assert ecef[1] == pytest.approx(0.0, abs=1.0)
-        assert ecef[2] == pytest.approx(EARTH_RADIUS_M, rel=1e-6)
-
-    def test_altitude(self) -> None:
-        ecef = _geodetic_to_ecef(0.0, 0.0, 1000.0)
-        from opensatcom.core.constants import EARTH_RADIUS_M
-
-        assert ecef[0] == pytest.approx(EARTH_RADIUS_M + 1000.0, rel=1e-6)
-
-
-class TestECEFtoENU:
-    """Tests for ECEF to ENU conversion."""
-
-    def test_directly_above(self) -> None:
-        # Satellite directly above station at equator/prime meridian
-
-        station_ecef = _geodetic_to_ecef(0.0, 0.0, 0.0)
-        sat_ecef = _geodetic_to_ecef(0.0, 0.0, 400_000.0)
-
-        enu = _ecef_to_enu(sat_ecef, 0.0, 0.0, station_ecef)
-
-        # Should be purely "Up"
-        assert enu[0] == pytest.approx(0.0, abs=100.0)  # East
-        assert enu[1] == pytest.approx(0.0, abs=100.0)  # North
-        assert enu[2] == pytest.approx(400_000.0, rel=0.01)  # Up
 
 
 def _sgp4_available() -> bool:

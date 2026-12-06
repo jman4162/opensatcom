@@ -1,6 +1,7 @@
 """Integration test: CLI sensitivity command."""
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -28,7 +29,7 @@ SENSITIVITY_CONFIG = {
         "required_value": 6.0,
     },
     "terminals": {
-        "tx": {"name": "sat", "lat_deg": 0.0, "lon_deg": 0.0, "alt_m": 550000.0},
+        "tx": {"name": "sat", "lat_deg": 40.5, "lon_deg": -122.3, "alt_m": 550000.0},
         "rx": {
             "name": "ut",
             "lat_deg": 47.6,
@@ -66,7 +67,7 @@ class TestCLISensitivity:
                 yaml.dump(config, f)
 
             result = subprocess.run(
-                ["opensatcom", "sensitivity", str(config_path),
+                [sys.executable, "-m", "opensatcom.cli", "sensitivity", str(config_path),
                  "--metric", "margin_db", "-n", "32"],
                 capture_output=True, text=True, timeout=120,
             )

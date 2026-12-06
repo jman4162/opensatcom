@@ -28,9 +28,19 @@ def polarization_loss_db(
     -------
     float
         Polarization mismatch loss in dB (positive value, 0.0 for co-pol).
+
+    Raises
+    ------
+    ValueError
+        For a polarization other than RHCP, LHCP, H or V.
     """
     tx = tx_pol.upper().strip()
     rx = rx_pol.upper().strip()
+    for label, pol in (("tx", tx), ("rx", rx)):
+        if pol not in _CIRCULAR | _LINEAR:
+            raise ValueError(
+                f"unknown {label} polarization {pol!r}; expected one of RHCP, LHCP, H, V"
+            )
 
     # Co-polarized: same polarization type
     if tx == rx:
@@ -45,8 +55,4 @@ def polarization_loss_db(
         return cross_pol_db
 
     # Circular-to-linear or linear-to-circular: 3 dB loss
-    if (tx in _CIRCULAR and rx in _LINEAR) or (tx in _LINEAR and rx in _CIRCULAR):
-        return 3.0
-
-    # Unknown polarization types — assume no loss with warning
-    return 0.0
+    return 3.0

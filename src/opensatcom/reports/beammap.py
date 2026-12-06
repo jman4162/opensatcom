@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import base64
+import html
 import io
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from opensatcom import __version__
 from opensatcom.payload.beammap import BeamMap
 
 
@@ -17,6 +19,7 @@ def render_beammap_report(
     config: dict[str, Any],
     output_path: str | Path,
     plots_dir: str | Path | None = None,
+    include_plots: bool = True,
 ) -> Path:
     """Generate standalone HTML report for a beam map / capacity analysis.
 
@@ -33,6 +36,9 @@ def render_beammap_report(
         File path for the generated HTML report.
     plots_dir : str, Path, or None
         Optional directory to save static plot images alongside the report.
+    include_plots : bool
+        Render the maps (embedded and in ``plots_dir``). False gives a
+        tables-only report and writes no images.
 
     Returns
     -------
@@ -53,77 +59,89 @@ def render_beammap_report(
     beam_rows = ""
     for bid, stats in sorted(summary.items()):
         beam_rows += (
-            f"<tr><td>{bid}</td>"
+            f"<tr><td>{html.escape(str(bid))}</td>"
             f"<td>{stats['points_served']:.0f}</td>"
             f"<td>{stats['sinr_db_mean']:.2f}</td>"
-            f"<td>{stats['margin_db_mean']:.2f}</td></tr>\n"
+            f"<td>{stats['margin_db_mean']:.2f}</td>"
+            f"<td>{stats.get('throughput_mbps_mean', float('nan')):.1f}</td></tr>\n"
         )
 
     # Plots
     plots_html = ""
-
-    # SINR scatter/heatmap
-    fig, ax = plt.subplots(figsize=(8, 6))
-    sinr_vals = df["sinr_db"].replace([np.inf, -np.inf], np.nan)
-    sc = ax.scatter(
-        df["az_deg"], df["el_deg"],
-        c=sinr_vals, cmap="RdYlGn", s=80, edgecolors="k", linewidth=0.5,
-    )
-    fig.colorbar(sc, ax=ax, label="SINR (dB)")
-    ax.set_xlabel("Azimuth (deg)")
-    ax.set_ylabel("Elevation (deg)")
-    ax.set_title("SINR Map")
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=100)
-    if plots_dir:
-        plots_dir = Path(plots_dir)
-        plots_dir.mkdir(parents=True, exist_ok=True)
-        fig.savefig(plots_dir / "sinr_map.png", dpi=100)
-    plt.close(fig)
-    sinr_b64 = base64.b64encode(buf.getvalue()).decode()
-    plots_html += f'<img src="data:image/png;base64,{sinr_b64}" alt="SINR Map">\n'
-
-    # C/(N+I) scatter/heatmap
-    fig, ax = plt.subplots(figsize=(8, 6))
-    sc = ax.scatter(
-        df["az_deg"], df["el_deg"],
-        c=df["cnir_db"], cmap="RdYlGn", s=80, edgecolors="k", linewidth=0.5,
-    )
-    fig.colorbar(sc, ax=ax, label="C/(N+I) (dB)")
-    ax.set_xlabel("Azimuth (deg)")
-    ax.set_ylabel("Elevation (deg)")
-    ax.set_title("C/(N+I) Map")
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=100)
-    if plots_dir:
-        fig.savefig(plots_dir / "cnir_map.png", dpi=100)
-    plt.close(fig)
-    cnir_b64 = base64.b64encode(buf.getvalue()).decode()
-    plots_html += f'<img src="data:image/png;base64,{cnir_b64}" alt="C/(N+I) Map">\n'
-
-    # Optional Plotly interactive beam map
     plotly_html = ""
-    try:
-        from opensatcom.viz.heatmaps import plot_beam_map_interactive
 
-        fig_bm = plot_beam_map_interactive(df, metric="sinr_db")
-        plotly_html += '<h2>Interactive Maps</h2>\n'
-        plotly_html += fig_bm.to_html(include_plotlyjs="cdn", full_html=False)
-    except ImportError:
-        pass  # plotly not installed
+    if include_plots:
+        # SINR scatter/heatmap
+        fig, ax = plt.subplots(figsize=(8, 6))
+        sinr_vals = df["sinr_db"].replace([np.inf, -np.inf], np.nan)
+        sc = ax.scatter(
+            df["az_deg"],
+            df["el_deg"],
+            c=sinr_vals,
+            cmap="RdYlGn",
+            s=80,
+            edgecolors="k",
+            linewidth=0.5,
+        )
+        fig.colorbar(sc, ax=ax, label="SINR (dB)")
+        ax.set_xlabel("Grid az offset from nadir, east (deg)")
+        ax.set_ylabel("Grid el offset from nadir, north (deg)")
+        ax.set_title("SINR Map")
+        ax.grid(True, alpha=0.3)
+        fig.tight_layout()
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=100)
+        if plots_dir:
+            plots_dir = Path(plots_dir)
+            plots_dir.mkdir(parents=True, exist_ok=True)
+            fig.savefig(plots_dir / "sinr_map.png", dpi=100)
+        plt.close(fig)
+        sinr_b64 = base64.b64encode(buf.getvalue()).decode()
+        plots_html += f'<img src="data:image/png;base64,{sinr_b64}" alt="SINR Map">\n'
+
+        # C/(N+I) scatter/heatmap
+        fig, ax = plt.subplots(figsize=(8, 6))
+        sc = ax.scatter(
+            df["az_deg"],
+            df["el_deg"],
+            c=df["cnir_db"],
+            cmap="RdYlGn",
+            s=80,
+            edgecolors="k",
+            linewidth=0.5,
+        )
+        fig.colorbar(sc, ax=ax, label="C/(N+I) (dB)")
+        ax.set_xlabel("Grid az offset from nadir, east (deg)")
+        ax.set_ylabel("Grid el offset from nadir, north (deg)")
+        ax.set_title("C/(N+I) Map")
+        ax.grid(True, alpha=0.3)
+        fig.tight_layout()
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=100)
+        if plots_dir:
+            fig.savefig(plots_dir / "cnir_map.png", dpi=100)
+        plt.close(fig)
+        cnir_b64 = base64.b64encode(buf.getvalue()).decode()
+        plots_html += f'<img src="data:image/png;base64,{cnir_b64}" alt="C/(N+I) Map">\n'
+
+        # Optional Plotly interactive beam map
+        try:
+            from opensatcom.viz.heatmaps import plot_beam_map_interactive
+
+            fig_bm = plot_beam_map_interactive(df, metric="sinr_db")
+            plotly_html += "<h2>Interactive Maps</h2>\n"
+            plotly_html += fig_bm.to_html(include_plotlyjs="cdn", full_html=False)
+        except ImportError:
+            pass  # plotly not installed
 
     # Overall stats
     mean_sinr = beam_map.sinr_db_mean
     mean_margin = beam_map.margin_db_mean
     margin_color = "#2e7d32" if mean_margin >= 0 else "#c62828"
 
-    html = f"""<!DOCTYPE html>
+    page = f"""<!DOCTYPE html>
 <html>
 <head>
 <title>OpenSatCom Beam Map Report</title>
@@ -145,7 +163,8 @@ img {{ max-width: 100%; margin: 10px 0; }}
 
 <h2>Per-Beam Summary</h2>
 <table>
-<tr><th>Beam ID</th><th>Points Served</th><th>Mean SINR (dB)</th><th>Mean Margin (dB)</th></tr>
+<tr><th>Beam ID</th><th>Points Served</th><th>Mean C/I (dB)</th><th>Mean Margin (dB)</th>
+<th>Mean Throughput (Mbps)</th></tr>
 {beam_rows}
 </table>
 
@@ -155,10 +174,10 @@ img {{ max-width: 100%; margin: 10px 0; }}
 {plotly_html}
 
 <div class="footer">
-Generated by OpenSatCom v0.4.0
+Generated by OpenSatCom v{html.escape(__version__)}
 </div>
 </body>
 </html>"""
 
-    output_path.write_text(html)
+    output_path.write_text(page)
     return output_path

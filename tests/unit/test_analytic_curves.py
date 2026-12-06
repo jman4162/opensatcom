@@ -1,12 +1,13 @@
 """Tests for analytic BER performance curves."""
 
+import pytest
 
 from opensatcom.modem.analytic_curves import AnalyticBERCurve
 
 
 class TestAnalyticBERCurve:
     def setup_method(self) -> None:
-        # QPSK 1/2 reference: ~1.0 dB required Eb/N0 at BLER=1e-5
+        # QPSK 1/2 reference: 1.0 dB required Eb/N0 at BLER=1e-7
         self.qpsk = AnalyticBERCurve(
             bits_per_symbol=2.0,
             code_rate=0.5,
@@ -19,13 +20,13 @@ class TestAnalyticBERCurve:
         bler_high = self.qpsk.bler(5.0)
         assert bler_low > bler_mid > bler_high
 
-    def test_bler_near_half_at_threshold(self) -> None:
-        bler = self.qpsk.bler(1.0)
-        assert 0.3 < bler < 0.7  # Near 0.5 at threshold
+    def test_bler_at_reference_point(self) -> None:
+        # The anchor is the reference BLER (default 1e-7), not 0.5.
+        assert self.qpsk.bler(1.0) == pytest.approx(1e-7, rel=1e-6)
 
     def test_bler_bounded(self) -> None:
-        assert self.qpsk.bler(-10.0) <= 1.0
-        assert self.qpsk.bler(20.0) >= 1e-10
+        assert 0.0 <= self.qpsk.bler(-10.0) <= 1.0
+        assert 0.0 <= self.qpsk.bler(20.0) <= 1.0
 
     def test_required_ebn0_increases_for_lower_bler(self) -> None:
         ebn0_1e3 = self.qpsk.required_ebn0_db(1e-3)

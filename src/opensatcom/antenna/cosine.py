@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from opensatcom.antenna.angles import angular_separation_deg, grid_to_antenna_angles
 from opensatcom.core.units import w_to_dbw
 
 
@@ -17,6 +18,12 @@ class CosineRolloffAntenna:
     This produces a realistic off-axis pattern suitable for multi-beam
     interference analysis without requiring the full PAM library.
 
+    :meth:`gain_dbi` takes antenna-frame angles like every antenna model
+    (``theta`` off the payload boresight, ``phi`` about it). The beam
+    centre is given as a payload grid offset ``(boresight_az_deg,
+    boresight_el_deg)``; :meth:`gain_toward_dbi` takes grid offsets too.
+    See :mod:`opensatcom.antenna.angles` for the mapping.
+
     Parameters
     ----------
     peak_gain_dbi : float
@@ -27,11 +34,11 @@ class CosineRolloffAntenna:
         Minimum gain floor representing the sidelobe level, in dBi.
         Default is -20.0.
     boresight_az_deg : float, optional
-        Azimuth angle of the boresight direction in degrees.
-        Default is 0.0.
+        Beam centre: grid azimuth offset from the payload boresight, in
+        degrees. Default is 0.0.
     boresight_el_deg : float, optional
-        Elevation angle of the boresight direction in degrees.
-        Default is 0.0.
+        Beam centre: grid elevation offset from the payload boresight, in
+        degrees. Default is 0.0.
 
     Examples
     --------
@@ -53,6 +60,9 @@ class CosineRolloffAntenna:
         self._sidelobe_floor_dbi = sidelobe_floor_dbi
         self._boresight_az_deg = boresight_az_deg
         self._boresight_el_deg = boresight_el_deg
+        theta_c, phi_c = grid_to_antenna_angles(boresight_az_deg, boresight_el_deg)
+        self._centre_theta_deg = float(theta_c)
+        self._centre_phi_deg = float(phi_c)
 
     @property
     def peak_gain_dbi(self) -> float:
@@ -109,25 +119,22 @@ class CosineRolloffAntenna:
         """
         return self._boresight_el_deg
 
-    def _off_axis_angle_deg(
-        self, theta_deg: np.ndarray, phi_deg: np.ndarray
-    ) -> np.ndarray:
-        """Compute off-axis angle from boresight direction."""
-        d_az = theta_deg - self._boresight_az_deg
-        d_el = phi_deg - self._boresight_el_deg
-        return np.sqrt(d_az**2 + d_el**2)
+    def _off_axis_angle_deg(self, theta_deg: np.ndarray, phi_deg: np.ndarray) -> np.ndarray:
+        """Angle between an antenna-frame direction and the beam centre."""
+        return angular_separation_deg(
+            theta_deg, phi_deg, self._centre_theta_deg, self._centre_phi_deg
+        )
 
-    def gain_dbi(
-        self, theta_deg: np.ndarray, phi_deg: np.ndarray, f_hz: float
-    ) -> np.ndarray:
+    def gain_dbi(self, theta_deg: np.ndarray, phi_deg: np.ndarray, f_hz: float) -> np.ndarray:
         """Return gain accounting for off-axis rolloff.
 
         Parameters
         ----------
         theta_deg : numpy.ndarray
-            Azimuth angles in degrees.
+            Angle off the payload boresight, in degrees.
         phi_deg : numpy.ndarray
-            Elevation angles in degrees.
+            Angle about the payload boresight from the grid ``az`` axis, in
+            degrees.
         f_hz : float
             Frequency in Hz. Unused in this analytic model but accepted
             for interface compatibility with ``AntennaModel``.
@@ -137,12 +144,13 @@ class CosineRolloffAntenna:
         numpy.ndarray
             Gain values in dBi, clamped to the sidelobe floor.
         """
-        off_axis = self._off_axis_angle_deg(theta_deg, phi_deg)
+        off_axis = self._off_axis_angle_deg(
+            np.asarray(theta_deg, dtype=float), np.asarray(phi_deg, dtype=float)
+        )
         # Main lobe: parabolic rolloff  gain = peak - 12*(theta/theta_3db)^2
         gain = self._peak_gain_dbi - 12.0 * (off_axis / self._theta_3db_deg) ** 2
         # Clamp to sidelobe floor (applies both in main lobe tail and beyond)
-        gain = np.maximum(gain, self._sidelobe_floor_dbi)
-        return gain
+        return np.asarray(np.maximum(gain, self._sidelobe_floor_dbi))
 
     def gain_toward_dbi(self, az_deg: float, el_deg: float, f_hz: float) -> float:
         """Scalar convenience: gain in a specific direction.
@@ -150,9 +158,9 @@ class CosineRolloffAntenna:
         Parameters
         ----------
         az_deg : float
-            Azimuth angle in degrees toward which to evaluate the gain.
+            Grid azimuth offset from the payload boresight, in degrees.
         el_deg : float
-            Elevation angle in degrees toward which to evaluate the gain.
+            Grid elevation offset from the payload boresight, in degrees.
         f_hz : float
             Frequency in Hz. Unused in this analytic model but accepted
             for interface compatibility with ``AntennaModel``.
@@ -162,26 +170,25 @@ class CosineRolloffAntenna:
         float
             Antenna gain in the specified direction, in dBi.
         """
-        return float(
-            self.gain_dbi(np.array([az_deg]), np.array([el_deg]), f_hz)[0]
-        )
+        theta, phi = grid_to_antenna_angles(az_deg, el_deg)
+        return float(self.gain_dbi(np.atleast_1d(theta), np.atleast_1d(phi), f_hz)[0])
 
     def eirp_dbw(
         self, theta_deg: float, phi_deg: float, f_hz: float, tx_power_w: float
     ) -> float:
         """Compute EIRP in a given direction.
 
-        EIRP is calculated as ``Ptx(dBW) + G(dBi)`` where the gain is
-        evaluated at the specified azimuth/elevation angles.
+        EIRP is calculated as ``Ptx(dBW) + G(dBi)`` with the gain in the
+        given antenna-frame direction.
 
         Parameters
         ----------
         theta_deg : float
-            Azimuth angle in degrees toward which to evaluate the EIRP.
+            Angle off the payload boresight, in degrees.
         phi_deg : float
-            Elevation angle in degrees toward which to evaluate the EIRP.
+            Angle about the payload boresight, in degrees.
         f_hz : float
-            Frequency in Hz. Passed through to :meth:`gain_toward_dbi`.
+            Frequency in Hz (unused).
         tx_power_w : float
             Transmit power in Watts.
 
@@ -190,5 +197,5 @@ class CosineRolloffAntenna:
         float
             Effective isotropic radiated power in dBW.
         """
-        g = self.gain_toward_dbi(theta_deg, phi_deg, f_hz)
+        g = float(self.gain_dbi(np.array([theta_deg]), np.array([phi_deg]), f_hz)[0])
         return w_to_dbw(tx_power_w) + g

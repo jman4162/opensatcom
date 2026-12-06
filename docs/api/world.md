@@ -6,6 +6,10 @@ Mission simulation tiers — single-sat (Tier 1), multi-sat handover (Tier 2), a
 
 ::: opensatcom.world.sim.SimpleWorldSim
 
+::: opensatcom.world.sim.link_visible
+
+::: opensatcom.world.sim.summarize_service
+
 ## Tier 2: Multi-Sat World Sim
 
 ::: opensatcom.world.multisim.MultiSatWorldSim

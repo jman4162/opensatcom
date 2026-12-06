@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import html
 import io
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from opensatcom import __version__
 
 
 def render_mission_report(
@@ -20,6 +23,7 @@ def render_mission_report(
     output_path: str | Path,
     plots_dir: str | Path | None = None,
     doppler_hz: np.ndarray | None = None,
+    include_plots: bool = True,
 ) -> Path:
     """Generate standalone HTML report for a mission simulation.
 
@@ -43,6 +47,9 @@ def render_mission_report(
         Optional directory to save static plot images alongside the report.
     doppler_hz : numpy.ndarray or None
         Doppler shift time series in Hz. If provided, included in the report.
+    include_plots : bool
+        Render the plots (embedded and in ``plots_dir``). False gives a
+        tables-only report and writes no images.
 
     Returns
     -------
@@ -58,88 +65,90 @@ def render_mission_report(
 
     # Generate plots
     plots_html = ""
+    plotly_html = ""
 
-    # Margin vs time
-    fig, ax = plt.subplots(figsize=(10, 4))
     valid = ~outages_mask
-    ax.plot(times_s[valid], margin_db[valid], "b-", linewidth=1.5, label="Margin")
-    if np.any(outages_mask):
-        ax.axhspan(-100, 0, alpha=0.1, color="red", label="Outage region")
-    ax.axhline(0, color="red", linestyle="--", alpha=0.5)
-    ax.set_xlabel("Time (s)")
-    ax.set_ylabel("Margin (dB)")
-    ax.set_title("Link Margin vs Time")
-    ax.legend()
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
 
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=100)
-    if plots_dir:
-        plots_dir = Path(plots_dir)
-        plots_dir.mkdir(parents=True, exist_ok=True)
-        fig.savefig(plots_dir / "margin_vs_time.png", dpi=100)
-    plt.close(fig)
-    margin_b64 = base64.b64encode(buf.getvalue()).decode()
-    plots_html += f'<img src="data:image/png;base64,{margin_b64}" alt="Margin vs Time">\n'
-
-    # Elevation vs time
-    fig, ax = plt.subplots(figsize=(10, 4))
-    ax.plot(times_s, elev_deg, "g-", linewidth=1.5)
-    ax.set_xlabel("Time (s)")
-    ax.set_ylabel("Elevation (deg)")
-    ax.set_title("Elevation vs Time")
-    ax.grid(True, alpha=0.3)
-    fig.tight_layout()
-
-    buf = io.BytesIO()
-    fig.savefig(buf, format="png", dpi=100)
-    if plots_dir:
-        fig.savefig(plots_dir / "elevation_vs_time.png", dpi=100)
-    plt.close(fig)
-    elev_b64 = base64.b64encode(buf.getvalue()).decode()
-    plots_html += f'<img src="data:image/png;base64,{elev_b64}" alt="Elevation vs Time">\n'
-
-    # Doppler vs time (if available)
-    if doppler_hz is not None and len(doppler_hz) > 0:
+    if include_plots:
+        # Margin vs time
         fig, ax = plt.subplots(figsize=(10, 4))
-        doppler_khz = doppler_hz / 1000.0
-        ax.plot(times_s[valid], doppler_khz[valid], "m-", linewidth=1.5)
+        ax.plot(times_s[valid], margin_db[valid], "b-", linewidth=1.5, label="Margin")
+        if np.any(outages_mask):
+            ax.axhspan(-100, 0, alpha=0.1, color="red", label="Outage region")
+        ax.axhline(0, color="red", linestyle="--", alpha=0.5)
         ax.set_xlabel("Time (s)")
-        ax.set_ylabel("Doppler Shift (kHz)")
-        ax.set_title("Doppler Shift vs Time")
-        ax.axhline(0, color="gray", linestyle="--", alpha=0.5)
+        ax.set_ylabel("Margin (dB)")
+        ax.set_title("Link Margin vs Time")
+        ax.legend()
         ax.grid(True, alpha=0.3)
         fig.tight_layout()
 
         buf = io.BytesIO()
         fig.savefig(buf, format="png", dpi=100)
         if plots_dir:
-            fig.savefig(plots_dir / "doppler_vs_time.png", dpi=100)
+            plots_dir = Path(plots_dir)
+            plots_dir.mkdir(parents=True, exist_ok=True)
+            fig.savefig(plots_dir / "margin_vs_time.png", dpi=100)
         plt.close(fig)
-        doppler_b64 = base64.b64encode(buf.getvalue()).decode()
-        plots_html += f'<img src="data:image/png;base64,{doppler_b64}" alt="Doppler vs Time">\n'
+        margin_b64 = base64.b64encode(buf.getvalue()).decode()
+        plots_html += f'<img src="data:image/png;base64,{margin_b64}" alt="Margin vs Time">\n'
 
-    # Optional Plotly interactive plots
-    plotly_html = ""
-    try:
-        from opensatcom.viz.timeline import plot_elevation_profile, plot_link_margin_timeline
+        # Elevation vs time
+        fig, ax = plt.subplots(figsize=(10, 4))
+        ax.plot(times_s, elev_deg, "g-", linewidth=1.5)
+        ax.set_xlabel("Time (s)")
+        ax.set_ylabel("Elevation (deg)")
+        ax.set_title("Elevation vs Time")
+        ax.grid(True, alpha=0.3)
+        fig.tight_layout()
 
-        fig_margin = plot_link_margin_timeline(times_s, margin_db, outages_mask)
-        plotly_html += '<h2>Interactive Plots</h2>\n'
-        plotly_html += fig_margin.to_html(include_plotlyjs="cdn", full_html=False)
-        fig_elev = plot_elevation_profile(times_s, elev_deg)
-        plotly_html += fig_elev.to_html(include_plotlyjs=False, full_html=False)
-    except ImportError:
-        pass  # plotly not installed, skip interactive plots
+        buf = io.BytesIO()
+        fig.savefig(buf, format="png", dpi=100)
+        if plots_dir:
+            fig.savefig(plots_dir / "elevation_vs_time.png", dpi=100)
+        plt.close(fig)
+        elev_b64 = base64.b64encode(buf.getvalue()).decode()
+        plots_html += f'<img src="data:image/png;base64,{elev_b64}" alt="Elevation vs Time">\n'
+
+        # Doppler vs time (if available)
+        if doppler_hz is not None and len(doppler_hz) > 0:
+            fig, ax = plt.subplots(figsize=(10, 4))
+            doppler_khz = doppler_hz / 1000.0
+            ax.plot(times_s[valid], doppler_khz[valid], "m-", linewidth=1.5)
+            ax.set_xlabel("Time (s)")
+            ax.set_ylabel("Doppler Shift (kHz)")
+            ax.set_title("Doppler Shift vs Time")
+            ax.axhline(0, color="gray", linestyle="--", alpha=0.5)
+            ax.grid(True, alpha=0.3)
+            fig.tight_layout()
+
+            buf = io.BytesIO()
+            fig.savefig(buf, format="png", dpi=100)
+            if plots_dir:
+                fig.savefig(plots_dir / "doppler_vs_time.png", dpi=100)
+            plt.close(fig)
+            doppler_b64 = base64.b64encode(buf.getvalue()).decode()
+            plots_html += f'<img src="data:image/png;base64,{doppler_b64}" alt="Doppler vs Time">\n'
+
+        # Optional Plotly interactive plots
+        try:
+            from opensatcom.viz.timeline import plot_elevation_profile, plot_link_margin_timeline
+
+            fig_margin = plot_link_margin_timeline(times_s, margin_db, outages_mask)
+            plotly_html += "<h2>Interactive Plots</h2>\n"
+            plotly_html += fig_margin.to_html(include_plotlyjs="cdn", full_html=False)
+            fig_elev = plot_elevation_profile(times_s, elev_deg)
+            plotly_html += fig_elev.to_html(include_plotlyjs=False, full_html=False)
+        except ImportError:
+            pass  # plotly not installed, skip interactive plots
 
     # Summary table
     summary_rows = ""
     for key, val in summary.items():
-        if "availability" in key:
-            summary_rows += f"<tr><td>{key}</td><td>{val:.4f}</td></tr>\n"
+        if "availability" in key or key == "visibility":
+            summary_rows += f"<tr><td>{html.escape(key)}</td><td>{val:.4f}</td></tr>\n"
         else:
-            summary_rows += f"<tr><td>{key}</td><td>{val:.2f}</td></tr>\n"
+            summary_rows += f"<tr><td>{html.escape(key)}</td><td>{val:.2f}</td></tr>\n"
 
     # Add Doppler summary if available
     if doppler_hz is not None:
@@ -147,17 +156,13 @@ def render_mission_report(
         if len(valid_doppler) > 0:
             d_min = float(np.min(valid_doppler))
             d_max = float(np.max(valid_doppler))
-            summary_rows += (
-                f"<tr><td>doppler_hz_min</td><td>{d_min:.1f}</td></tr>\n"
-            )
-            summary_rows += (
-                f"<tr><td>doppler_hz_max</td><td>{d_max:.1f}</td></tr>\n"
-            )
+            summary_rows += f"<tr><td>doppler_hz_min</td><td>{d_min:.1f}</td></tr>\n"
+            summary_rows += f"<tr><td>doppler_hz_max</td><td>{d_max:.1f}</td></tr>\n"
 
     avail = summary.get("availability", 0.0)
     avail_color = "#2e7d32" if avail >= 0.99 else "#e65100" if avail >= 0.95 else "#c62828"
 
-    html = f"""<!DOCTYPE html>
+    page = f"""<!DOCTYPE html>
 <html>
 <head>
 <title>OpenSatCom Mission Report</title>
@@ -189,10 +194,10 @@ img {{ max-width: 100%; margin: 10px 0; }}
 {plotly_html}
 
 <div class="footer">
-Generated by OpenSatCom v0.5.0
+Generated by OpenSatCom v{html.escape(__version__)}
 </div>
 </body>
 </html>"""
 
-    output_path.write_text(html)
+    output_path.write_text(page)
     return output_path

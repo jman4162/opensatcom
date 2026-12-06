@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "opensatcom"
-version = "0.7.0"
+dynamic = ["version"]
 description = "Open-source Python toolkit for satellite communications engineering"
 readme = "README.md"
 license = "MIT"
@@ -55,6 +55,9 @@ docs = ["mkdocs>=1.6", "mkdocs-material>=9.5", "mkdocstrings[python]>=0.27"]
 
 [project.scripts]
 opensatcom = "opensatcom.cli:main"
+
+[tool.hatch.version]
+path = "src/opensatcom/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/opensatcom"]

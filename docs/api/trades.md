@@ -21,3 +21,12 @@ Design of experiments, batch evaluation, and Pareto extraction for parametric tr
       members:
         - extract_pareto_front
         - plot_pareto
+
+## Sensitivity Analysis
+
+::: opensatcom.trades.sensitivity
+    options:
+      members:
+        - generate_sobol_samples
+        - compute_sobol_indices
+        - SobolResult

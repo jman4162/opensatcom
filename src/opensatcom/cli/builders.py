@@ -10,6 +10,7 @@ from opensatcom.antenna.cosine import CosineRolloffAntenna
 from opensatcom.antenna.pam import PamArrayAntenna
 from opensatcom.antenna.parametric import ParametricAntenna
 from opensatcom.core.models import (
+    AntennaPointing,
     LinkInputs,
     RFChainModel,
     Scenario,
@@ -17,12 +18,18 @@ from opensatcom.core.models import (
 )
 from opensatcom.core.protocols import AntennaModel, PropagationModel
 from opensatcom.io.config_loader import (
+    AcmPolicyConfig,
     AntennaEndConfig,
     BeamConfig,
+    FsplComponent,
+    GasComponent,
     ModemSection,
+    PointingConfig,
     ProjectConfig,
     PropagationSection,
+    RainComponent,
     RFChainSection,
+    ScenarioSection,
     TerminalSection,
 )
 from opensatcom.payload.beam import Beam
@@ -70,45 +77,61 @@ def _build_antenna(cfg: AntennaEndConfig) -> AntennaModel:
     if cfg.coupling is not None and cfg.coupling.enabled:
         from opensatcom.antenna.coupling import CouplingAwareAntenna
 
-        if cfg.coupling.artifact_path is None:
-            raise ValueError("coupling.artifact_path required when coupling enabled")
+        # The schema guarantees artifact_path when coupling is enabled.
+        assert cfg.coupling.artifact_path is not None
         if cfg.coupling.source == "edgefem_json":
             return CouplingAwareAntenna.from_array_package(
                 cfg.coupling.artifact_path,
                 patterns_csv_path=cfg.coupling.patterns_csv_path,
                 steering_az_deg=cfg.coupling.steering_az_deg,
                 steering_el_deg=cfg.coupling.steering_el_deg,
-            )
-        if cfg.coupling.source != "edgefem":
-            raise ValueError(
-                f"unknown coupling.source {cfg.coupling.source!r}; "
-                "expected 'edgefem' (npz) or 'edgefem_json' (ArrayPackage JSON)"
+                freq_hz=cfg.coupling.freq_hz,
+                pattern_kind=cfg.coupling.pattern_kind,
             )
         return CouplingAwareAntenna.from_npz(
             cfg.coupling.artifact_path,
             steering_az_deg=cfg.coupling.steering_az_deg,
             steering_el_deg=cfg.coupling.steering_el_deg,
+            pattern_kind=cfg.coupling.pattern_kind,
         )
 
-    if cfg.model == "pam" and cfg.pam is not None:
+    if cfg.model == "pam":
+        # The schema guarantees a pam section for model "pam".
+        assert cfg.pam is not None
         pam_cfg = cfg.pam
-        taper = None
-        if pam_cfg.taper is not None:
-            t = pam_cfg.taper
-            if "type" in t and "sidelobe_db" in t:
-                taper = (t["type"], t["sidelobe_db"])
+        taper: tuple[str, float] | str | None
+        if pam_cfg.taper is None or isinstance(pam_cfg.taper, str):
+            taper = pam_cfg.taper
+        else:
+            taper = (pam_cfg.taper.type, pam_cfg.taper.sidelobe_db)
+        steering = None
+        if pam_cfg.steering is not None:
+            steering = (pam_cfg.steering.theta_deg, pam_cfg.steering.phi_deg)
         return PamArrayAntenna(
             nx=pam_cfg.nx,
             ny=pam_cfg.ny,
             dx_lambda=pam_cfg.dx_lambda,
             dy_lambda=pam_cfg.dy_lambda,
             taper=taper,
+            steering=steering,
         )
-    else:
-        gain = 0.0
-        if cfg.parametric is not None:
-            gain = cfg.parametric.gain_dbi
-        return ParametricAntenna(gain_dbi=gain)
+    if cfg.parametric is None:
+        return ParametricAntenna(gain_dbi=0.0)
+    return ParametricAntenna(
+        gain_dbi=cfg.parametric.gain_dbi,
+        scan_loss_model=cfg.parametric.scan_loss_model,
+    )
+
+
+def _build_pointing(cfg: PointingConfig | None) -> AntennaPointing | None:
+    """Translate a pointing entry; None keeps the engine's default."""
+    if cfg is None:
+        return None
+    return AntennaPointing(
+        mode=cfg.mode,
+        boresight_az_deg=cfg.boresight_az_deg,
+        boresight_el_deg=cfg.boresight_el_deg,
+    )
 
 
 def _build_propagation(cfg: PropagationSection) -> PropagationModel:
@@ -130,21 +153,32 @@ def _build_propagation(cfg: PropagationSection) -> PropagationModel:
 
     components: list[PropagationModel] = []
     for comp in cfg.components:
-        if comp.type == "fspl":
+        if isinstance(comp, FsplComponent):
             components.append(FreeSpacePropagation())
-        elif comp.type in ("itur_rain", "rain"):
+        elif isinstance(comp, RainComponent):
             components.append(
                 RainAttenuationP618(
-                    availability_target=comp.availability_target or 0.99,
+                    availability_target=comp.availability_target,
+                    rain_rate_mm_per_hr=comp.rain_rate_mm_per_hr,
                     climate_region=comp.climate_region,
+                    rain_height_km=comp.rain_height_km,
                 )
             )
-        elif comp.type in ("itur_gas", "gas"):
-            components.append(GaseousAbsorptionP676())
-        elif comp.type == "scintillation":
+        elif isinstance(comp, GasComponent):
+            components.append(
+                GaseousAbsorptionP676(
+                    water_vapor_density_g_m3=comp.water_vapor_density_g_m3,
+                    pressure_hpa=comp.pressure_hpa,
+                    temperature_k=comp.temperature_k,
+                )
+            )
+        else:
             components.append(
                 ScintillationLoss(
-                    availability_target=comp.availability_target or 0.99,
+                    availability_target=comp.availability_target,
+                    antenna_diameter_m=comp.antenna_diameter_m,
+                    antenna_efficiency=comp.antenna_efficiency,
+                    wet_refractivity=comp.wet_refractivity,
                 )
             )
     if not components:
@@ -207,18 +241,13 @@ def _build_modem(cfg_modem: ModemSection) -> Any:
     curves = get_dvbs2_performance_curves()
     target_bler = cfg_modem.target_bler
 
-    acm_kwargs: dict[str, float] = {}
-    if cfg_modem.acm_policy:
-        if "hysteresis_db" in cfg_modem.acm_policy:
-            acm_kwargs["hysteresis_db"] = cfg_modem.acm_policy["hysteresis_db"]
-        if "hold_time_s" in cfg_modem.acm_policy:
-            acm_kwargs["hold_time_s"] = cfg_modem.acm_policy["hold_time_s"]
-
+    acm_cfg = cfg_modem.acm_policy or AcmPolicyConfig()
     acm_policy = HysteresisACMPolicy(
         modcods=modcods,
         curves=curves,
         target_bler=target_bler,
-        **acm_kwargs,
+        hysteresis_db=acm_cfg.hysteresis_db,
+        hold_time_s=acm_cfg.hold_time_s,
     )
 
     return ModemModel(
@@ -226,6 +255,22 @@ def _build_modem(cfg_modem: ModemSection) -> Any:
         curves=curves,
         target_bler=target_bler,
         acm_policy=acm_policy,
+    )
+
+
+def _build_scenario(cfg: ScenarioSection) -> Scenario:
+    """Build the Scenario dataclass from its config section."""
+    return Scenario(
+        name=cfg.name,
+        direction=cfg.direction,
+        freq_hz=cfg.freq_hz,
+        bandwidth_hz=cfg.bandwidth_hz,
+        polarization=cfg.polarization,
+        required_metric=cfg.required_metric,
+        required_value=cfg.required_value,
+        rx_polarization=cfg.rx_polarization,
+        misc=cfg.misc,
+        data_rate_bps=cfg.data_rate_bps,
     )
 
 
@@ -245,17 +290,7 @@ def build_link_inputs_from_config(cfg: ProjectConfig) -> LinkInputs:
     tx_terminal = _build_terminal(cfg.terminals.tx)
     rx_terminal = _build_terminal(cfg.terminals.rx)
 
-    scenario = Scenario(
-        name=cfg.scenario.name,
-        direction=cfg.scenario.direction,
-        freq_hz=cfg.scenario.freq_hz,
-        bandwidth_hz=cfg.scenario.bandwidth_hz,
-        polarization=cfg.scenario.polarization,
-        required_metric=cfg.scenario.required_metric,
-        required_value=cfg.scenario.required_value,
-        rx_polarization=cfg.scenario.rx_polarization,
-        misc=cfg.scenario.misc,
-    )
+    scenario = _build_scenario(cfg.scenario)
 
     tx_antenna = _build_antenna(cfg.antenna.tx)
     rx_antenna = _build_antenna(cfg.antenna.rx)
@@ -276,6 +311,8 @@ def build_link_inputs_from_config(cfg: ProjectConfig) -> LinkInputs:
         propagation=propagation,
         rf_chain=rf_chain,
         modem=modem,
+        tx_pointing=_build_pointing(cfg.antenna.tx.pointing),
+        rx_pointing=_build_pointing(cfg.antenna.rx.pointing),
     )
 
 
@@ -322,17 +359,7 @@ def build_beamset_from_config(cfg: ProjectConfig) -> BeamSet:
     if cfg.payload is None:
         raise ValueError("Config must have a 'payload' section for beammap command")
 
-    scenario = Scenario(
-        name=cfg.scenario.name,
-        direction=cfg.scenario.direction,
-        freq_hz=cfg.scenario.freq_hz,
-        bandwidth_hz=cfg.scenario.bandwidth_hz,
-        polarization=cfg.scenario.polarization,
-        required_metric=cfg.scenario.required_metric,
-        required_value=cfg.scenario.required_value,
-        rx_polarization=cfg.scenario.rx_polarization,
-        misc=cfg.scenario.misc,
-    )
+    scenario = _build_scenario(cfg.scenario)
 
     propagation = _build_propagation(cfg.propagation)
 
@@ -341,13 +368,17 @@ def build_beamset_from_config(cfg: ProjectConfig) -> BeamSet:
     beams = []
     for bc in cfg.payload.beams:
         ant = _build_beam_antenna(bc)
-        beams.append(Beam(
-            beam_id=bc.beam_id,
-            az_deg=bc.az_deg,
-            el_deg=bc.el_deg,
-            tx_power_w=bc.tx_power_w,
-            antenna=ant,
-        ))
+        beams.append(
+            Beam(
+                beam_id=bc.beam_id,
+                az_deg=bc.az_deg,
+                el_deg=bc.el_deg,
+                tx_power_w=bc.tx_power_w,
+                antenna=ant,
+                channel=bc.channel,
+                polarization=bc.polarization,
+            )
+        )
 
     return BeamSet(beams, scenario, propagation, rf_chain)
 
@@ -375,3 +406,45 @@ def build_beam_grid(cfg: ProjectConfig) -> tuple[np.ndarray, np.ndarray]:
     grid_az = np.arange(az_range[0], az_range[1] + step / 2, step)
     grid_el = np.arange(el_range[0], el_range[1] + step / 2, step)
     return grid_az, grid_el
+
+
+def snapshot_geometry(cfg: ProjectConfig, inputs: LinkInputs) -> tuple[float, float, float]:
+    """Elevation, azimuth and slant range for a snapshot evaluation.
+
+    With a ``geometry`` section the link is evaluated at its elevation and
+    azimuth, with the slant range from the terminal altitudes. Without
+    one, all three come from the terminals' positions on WGS84.
+
+    Parameters
+    ----------
+    cfg : ProjectConfig
+        Validated project configuration.
+    inputs : LinkInputs
+        Link inputs built from ``cfg``.
+
+    Returns
+    -------
+    tuple of float
+        ``(elev_deg, az_deg, range_m)`` of the space terminal seen from the
+        ground terminal.
+
+    Raises
+    ------
+    ValueError
+        If the space terminal is below the ground terminal's horizon.
+    """
+    from opensatcom.geometry.slant import slant_range_m
+    from opensatcom.link.geometry import ground_terminal, space_terminal, terminal_look_angles
+
+    if cfg.geometry is not None:
+        elev = cfg.geometry.elev_deg
+        rng = slant_range_m(ground_terminal(inputs).alt_m, space_terminal(inputs).alt_m, elev)
+        return elev, cfg.geometry.az_deg, rng
+    elev, az, rng = terminal_look_angles(inputs)
+    if elev < 0.0:
+        raise ValueError(
+            f"the space terminal is below the ground terminal's horizon "
+            f"(elevation {elev:.1f} deg); move the terminals or add a 'geometry' "
+            f"section with elev_deg"
+        )
+    return elev, az, rng

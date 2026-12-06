@@ -21,7 +21,11 @@ from opensatcom.world.sim import SimpleWorldSim
 @pytest.mark.golden
 class TestMissionGolden:
     def test_synthetic_20_step_pass(self) -> None:
-        """Frozen summary metrics for a synthetic 20-step pass."""
+        """Visibility and link availability for a synthetic 20-step pass.
+
+        The expected counts follow from the elevation mask, the scan limit
+        and the off-nadir angle of each step (computed in the comments).
+        """
         tx = Terminal("sat", 0.0, 0.0, 550e3)
         rx = Terminal("ut", 0.0, 0.0, 50.0, system_noise_temp_k=500.0)
         sc = Scenario("dl", "downlink", 12e9, 100e6, "RHCP", "ebn0_db", 6.0)
@@ -49,12 +53,17 @@ class TestMissionGolden:
         sim = SimpleWorldSim()
         out = sim.run(inputs, traj, ops, env)
 
-        # Frozen golden summary values
-        # 2 out of 20 steps below 10 deg (first and last)
-        assert out.summary["availability"] == pytest.approx(0.9, abs=0.05)
-        assert out.summary["outage_seconds"] == pytest.approx(2.0, abs=1.0)
+        # Steps 0 and 19 (5 deg) are below the 10 deg mask. Steps 1 and 18
+        # (13.3 deg at 1394 km) put the terminal 65.2 deg off nadir, past the
+        # default 60 deg scan limit of the nadir-pointing satellite. The
+        # other 16 close the link.
+        assert out.summary["visibility"] == pytest.approx(16 / 20)
+        assert out.summary["link_availability"] == pytest.approx(1.0)
+        assert out.summary["availability"] == pytest.approx(16 / 20)
+        assert out.summary["not_visible_seconds"] == pytest.approx(4.0)
+        assert out.summary["link_outage_seconds"] == pytest.approx(0.0)
 
-        # All valid margins should be positive (link closes)
+        # All visible margins are positive (link closes)
         assert out.summary["margin_db_min"] > 0.0
         assert out.summary["margin_db_mean"] > 0.0
         assert out.summary["margin_db_p50"] > 0.0
@@ -62,3 +71,12 @@ class TestMissionGolden:
         # Margin at zenith (close range) should be higher than at low elev
         valid_margins = out.margin_db[~out.outages_mask]
         assert np.nanmax(valid_margins) > np.nanmin(valid_margins)
+
+        # A tracking satellite antenna has no scan limit: only the mask bites.
+        from dataclasses import replace
+
+        from opensatcom.core.models import AntennaPointing
+
+        tracking = replace(inputs, tx_pointing=AntennaPointing("track"))
+        out = sim.run(tracking, traj, ops, env)
+        assert out.summary["visibility"] == pytest.approx(18 / 20)

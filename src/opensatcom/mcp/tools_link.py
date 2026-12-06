@@ -59,39 +59,58 @@ async def link_validate_config(config: ConfigDict) -> dict[str, Any]:
 async def link_snapshot(
     config: ConfigDict,
     elev_deg: Annotated[
-        float, Field(description="Elevation angle to the satellite (degrees)")
-    ] = 30.0,
-    az_deg: Annotated[float, Field(description="Azimuth angle to the satellite (degrees)")] = 0.0,
+        float | None,
+        Field(
+            description=(
+                "Elevation angle to the satellite (degrees); taken from the config's "
+                "geometry section or terminal positions when omitted"
+            )
+        ),
+    ] = None,
+    az_deg: Annotated[
+        float, Field(description="Azimuth angle to the satellite (degrees), with elev_deg")
+    ] = 0.0,
     range_m: Annotated[
         float | None,
         Field(
             description=(
-                "Slant range (metres); computed from terminal altitudes and elevation when omitted"
+                "Slant range (metres), with elev_deg; computed from the terminal "
+                "altitudes and elevation when omitted"
             )
         ),
     ] = None,
     rain_rate_mm_per_hr: Annotated[
-        float | None, Field(description="Point rain rate (mm/h); clear sky when omitted")
+        float | None,
+        Field(
+            description=(
+                "Rain rate exceeded for 0.01% of an average year, R0.01 (mm/h), for the "
+                "config's rain component; its own setting applies when omitted"
+            )
+        ),
     ] = None,
 ) -> dict[str, Any]:
     """Evaluate a single snapshot link budget and return every output metric."""
     try:
         from dataclasses import asdict
 
-        from opensatcom.cli.builders import build_link_inputs_from_config
+        from opensatcom.cli.builders import build_link_inputs_from_config, snapshot_geometry
         from opensatcom.core.models import PropagationConditions
         from opensatcom.geometry.slant import slant_range_m
         from opensatcom.io.config_loader import ProjectConfig
         from opensatcom.link.engine import DefaultLinkEngine
+        from opensatcom.link.geometry import ground_terminal, space_terminal
 
         cfg = ProjectConfig.model_validate(config)
         inputs = build_link_inputs_from_config(cfg)
 
-        resolved_range_m = range_m
-        if resolved_range_m is None:
+        if elev_deg is None:
+            elev_deg, az_deg, resolved_range_m = snapshot_geometry(cfg, inputs)
+        elif range_m is None:
             resolved_range_m = slant_range_m(
-                inputs.rx_terminal.alt_m, inputs.tx_terminal.alt_m, elev_deg
+                ground_terminal(inputs).alt_m, space_terminal(inputs).alt_m, elev_deg
             )
+        else:
+            resolved_range_m = range_m
 
         cond = PropagationConditions(rain_rate_mm_per_hr=rain_rate_mm_per_hr)
         logger.info(
@@ -106,6 +125,7 @@ async def link_snapshot(
 
         result = asdict(out)
         result["elev_deg"] = elev_deg
+        result["az_deg"] = az_deg
         result["range_m"] = resolved_range_m
         result["status"] = "completed"
         logger.info("link_snapshot: margin=%.2f dB", out.margin_db)

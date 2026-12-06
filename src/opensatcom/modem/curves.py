@@ -54,6 +54,4 @@ class TablePerformanceCurve:
             Required Eb/N0 in dB to achieve the target BLER.
         """
         # BLER is monotonically decreasing with Eb/N0, so reverse for interp
-        return float(
-            np.interp(target_bler, self._bler[::-1], self._ebn0_db[::-1])
-        )
+        return float(np.interp(target_bler, self._bler[::-1], self._ebn0_db[::-1]))

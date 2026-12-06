@@ -27,6 +27,11 @@ class AntennaModel(Protocol):
 
     Implementations must provide ``gain_dbi`` (vectorised over angles)
     and ``eirp_dbw`` (scalar convenience for link budgets).
+
+    Angles are in the antenna's own frame: ``theta`` is the angle off the
+    antenna boresight and ``phi`` the angle about it, in degrees. The link
+    engine converts the terminal geometry into these angles using each
+    antenna's :class:`~opensatcom.core.models.AntennaPointing`.
     """
 
     def gain_dbi(
@@ -37,9 +42,9 @@ class AntennaModel(Protocol):
         Parameters
         ----------
         theta_deg : numpy.ndarray
-            Elevation angles in degrees.
+            Angles off the antenna boresight in degrees.
         phi_deg : numpy.ndarray
-            Azimuth angles in degrees.
+            Angles about the boresight in degrees.
         f_hz : float
             Carrier frequency in Hz.
 
@@ -58,9 +63,9 @@ class AntennaModel(Protocol):
         Parameters
         ----------
         theta_deg : float
-            Elevation angle in degrees.
+            Angle off the antenna boresight in degrees.
         phi_deg : float
-            Azimuth angle in degrees.
+            Angle about the boresight in degrees.
         f_hz : float
             Carrier frequency in Hz.
         tx_power_w : float
@@ -156,13 +161,13 @@ class ACMPolicy(Protocol):
     optionally with hysteresis to prevent rapid switching.
     """
 
-    def select_modcod(self, ebn0_db: float, t_s: float) -> ModCod:
-        """Select a ModCod for the current Eb/N0 and time.
+    def select_modcod(self, esn0_db: float, t_s: float) -> ModCod:
+        """Select a ModCod for the current Es/N0 and time.
 
         Parameters
         ----------
-        ebn0_db : float
-            Current Eb/N0 in dB.
+        esn0_db : float
+            Current Es/N0 (energy per transmitted symbol) in dB.
         t_s : float
             Current simulation time in seconds.
 

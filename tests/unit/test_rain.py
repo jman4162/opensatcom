@@ -47,10 +47,12 @@ class TestRainAttenuationP618:
         assert loss == 0.0
 
     def test_loss_positive_at_ku_band(self) -> None:
-        model = RainAttenuationP618(rain_rate_mm_per_hr=25.0)
+        # R0.01 = 25 mm/h, 99.9 % availability (p = 0.1 %) at 12 GHz, 30 deg:
+        # about 1.8 dB. At 99 % (p = 1 %) the P.618 scaling gives ~0.4 dB.
+        model = RainAttenuationP618(availability_target=0.999, rain_rate_mm_per_hr=25.0)
         cond = PropagationConditions()
         loss = model.total_path_loss_db(12e9, 30.0, 1e6, cond)
-        assert loss > 0.5  # Should be meaningful at Ku-band
+        assert loss > 1.0
 
     def test_conforms_to_protocol(self) -> None:
         from opensatcom.core.protocols import PropagationModel

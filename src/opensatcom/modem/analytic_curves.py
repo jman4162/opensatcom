@@ -1,27 +1,43 @@
-"""Analytic BER/BLER performance curves for standard modulation schemes."""
+"""Analytic BLER waterfall curves for LDPC-coded modulation."""
 
 from __future__ import annotations
 
 import math
 
 
-def _erfc(x: float) -> float:
-    """Complementary error function approximation (Abramowitz & Stegun 7.1.26)."""
-    t = 1.0 / (1.0 + 0.3275911 * abs(x))
-    poly = t * (
-        0.254829592
-        + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))
-    )
-    result = poly * math.exp(-x * x)
-    return result if x >= 0 else 2.0 - result
+def _erfcinv(y: float) -> float:
+    """Inverse complementary error function for ``0 < y < 2``.
+
+    Bisection on :func:`math.erfc`, which is accurate to double precision
+    in the deep tail (unlike the Abramowitz and Stegun 7.1.26 polynomial,
+    whose absolute error of 1.5e-7 swamps block error rates near 1e-7).
+    """
+    if not 0.0 < y < 2.0:
+        raise ValueError(f"erfcinv argument must lie in (0, 2), got {y}")
+    lo, hi = -10.0, 10.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if math.erfc(mid) > y:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo < 1e-15:
+            break
+    return 0.5 * (lo + hi)
 
 
 class AnalyticBERCurve:
-    """Analytic BER/BLER curve for coded modulation.
+    """Analytic BLER waterfall for an LDPC-coded ModCod.
 
-    Uses closed-form approximations calibrated to DVB-S2 reference thresholds.
-    For QPSK: BER ~ erfc(sqrt(Eb/N0 * code_rate))
-    For higher-order: M-PSK/M-QAM approximations with coding gain offset.
+    The curve is ``BLER(Eb/N0) = 0.5 erfc(k (Eb/N0 - x0))`` in dB, with
+    ``x0`` placed so that ``BLER(required_ebn0_ref_db) = reference_bler``
+    exactly and ``k`` set by the waterfall width: the Eb/N0 span between
+    BLER 1e-1 and 1e-7. DVB-S2 normal frames (64 800 bits) fall that far
+    in a few tenths of a dB, hence the 0.4 dB default.
+
+    This is a shape model anchored at one published point, not a decoder
+    simulation. Supply a :class:`~opensatcom.modem.curves.TablePerformanceCurve`
+    when measured PER curves are available.
 
     Parameters
     ----------
@@ -31,8 +47,12 @@ class AnalyticBERCurve:
     code_rate : float
         FEC code rate (e.g., 0.5, 0.75).
     required_ebn0_ref_db : float
-        Reference required Eb/N0 in dB at BLER = 1e-5 from the DVB-S2
-        standard. This anchors the waterfall curve.
+        Eb/N0 in dB at which the block error rate equals ``reference_bler``.
+    reference_bler : float, optional
+        Block error rate at the anchor point (default 1e-7, the packet
+        error rate of ETSI EN 302 307-1 Table 13).
+    waterfall_width_db : float, optional
+        Eb/N0 span in dB between BLER 1e-1 and 1e-7 (default 0.4).
     """
 
     def __init__(
@@ -40,72 +60,55 @@ class AnalyticBERCurve:
         bits_per_symbol: float,
         code_rate: float,
         required_ebn0_ref_db: float,
+        reference_bler: float = 1e-7,
+        waterfall_width_db: float = 0.4,
     ) -> None:
+        if not 0.0 < reference_bler < 1.0:
+            raise ValueError(f"reference_bler must lie in (0, 1), got {reference_bler}")
+        if waterfall_width_db <= 0.0:
+            raise ValueError(f"waterfall_width_db must be positive, got {waterfall_width_db}")
         self.bits_per_symbol = bits_per_symbol
         self.code_rate = code_rate
         self.required_ebn0_ref_db = required_ebn0_ref_db
-        self._M = int(2 ** bits_per_symbol)
+        self.reference_bler = reference_bler
+        self.waterfall_width_db = waterfall_width_db
+        self._k = (_erfcinv(2e-7) - _erfcinv(2e-1)) / waterfall_width_db
+        self._x0 = required_ebn0_ref_db - _erfcinv(2.0 * reference_bler) / self._k
 
     def bler(self, ebn0_db: float) -> float:
-        """Estimate BLER at given Eb/N0 (dB).
-
-        Uses a waterfall-shaped curve centered on the reference threshold.
+        """Block error rate at the given Eb/N0.
 
         Parameters
         ----------
         ebn0_db : float
-            Energy per bit to noise spectral density ratio in dB.
+            Energy per information bit to noise density ratio in dB.
 
         Returns
         -------
         float
-            Estimated block error rate, clamped to [1e-10, 1.0].
+            Block error rate in [0, 1].
         """
-        # Distance from threshold in dB
-        delta = ebn0_db - self.required_ebn0_ref_db
-
-        # Waterfall curve: steep transition around threshold
-        # BLER ~ 0.5 * erfc(k * delta) where k controls steepness
-        k = 1.5  # Steepness factor typical for DVB-S2 LDPC codes
-        bler_val = 0.5 * _erfc(k * delta)
-        return max(min(bler_val, 1.0), 1e-10)
+        value = 0.5 * math.erfc(self._k * (ebn0_db - self._x0))
+        return max(min(value, 1.0), 0.0)
 
     def required_ebn0_db(self, target_bler: float) -> float:
-        """Find Eb/N0 required to achieve target BLER.
-
-        Inverts the waterfall curve analytically.
+        """Eb/N0 in dB at which the block error rate equals ``target_bler``.
 
         Parameters
         ----------
         target_bler : float
-            Desired block error rate threshold.
+            Desired block error rate, in (0, 1).
 
         Returns
         -------
         float
-            Required Eb/N0 in dB to achieve the target BLER.
+            Required Eb/N0 in dB.
+
+        Raises
+        ------
+        ValueError
+            If ``target_bler`` is not in (0, 1).
         """
-        if target_bler >= 0.5:
-            return self.required_ebn0_ref_db - 5.0
-        if target_bler <= 1e-10:
-            return self.required_ebn0_ref_db + 5.0
-
-        # Invert: target = 0.5 * erfc(k * delta)
-        # erfc(k*delta) = 2*target
-        # k*delta = erfc_inv(2*target)
-        # Use Newton iteration on erfc to find x where erfc(x) = 2*target
-        k = 1.5
-        val = 2.0 * target_bler
-
-        # Approximate inverse erfc using bisection
-        lo, hi = -5.0, 10.0
-        for _ in range(60):
-            mid = (lo + hi) / 2.0
-            if _erfc(mid) > val:
-                lo = mid
-            else:
-                hi = mid
-        x = (lo + hi) / 2.0
-        delta = x / k
-
-        return self.required_ebn0_ref_db + delta
+        if not 0.0 < target_bler < 1.0:
+            raise ValueError(f"target_bler must lie in (0, 1), got {target_bler}")
+        return self._x0 + _erfcinv(2.0 * target_bler) / self._k

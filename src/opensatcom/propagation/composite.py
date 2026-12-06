@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from opensatcom.core.models import PropagationConditions
@@ -17,11 +18,14 @@ _COMPONENT_KEY_MAP: dict[str, str] = {
 
 
 class CompositePropagation:
-    """Sum losses in dB across multiple propagation components.
+    """Combine path-loss components as ITU-R P.618-13 section 2.5 prescribes.
 
-    Combines FSPL with atmospheric, rain, and scintillation losses.
-    Each component's ``total_path_loss_db`` is called and the results
-    are summed in dB domain.
+    Rain and scintillation fades are not additive: the total is
+    ``sum(other components) + sqrt(A_rain^2 + A_scint^2)``, where the other
+    components (free space, gaseous absorption, anything else) add in dB.
+    Without a rain component, scintillation adds directly. The per-component
+    values from :meth:`per_component_losses_db` therefore need not sum to
+    :meth:`total_path_loss_db`.
 
     Parameters
     ----------
@@ -60,12 +64,28 @@ class CompositePropagation:
         Returns
         -------
         float
-            Sum of all component losses in dB.
+            Total path loss in dB with rain and scintillation combined in
+            root-sum-square.
         """
-        return sum(
-            c.total_path_loss_db(f_hz, elev_deg, range_m, cond)
-            for c in self.components
-        )
+        from opensatcom.propagation.rain import RainAttenuationP618
+        from opensatcom.propagation.scintillation import ScintillationLoss
+
+        additive = 0.0
+        rain = 0.0
+        scint = 0.0
+        has_rain = False
+        for c in self.components:
+            loss = c.total_path_loss_db(f_hz, elev_deg, range_m, cond)
+            if isinstance(c, RainAttenuationP618):
+                rain += loss
+                has_rain = True
+            elif isinstance(c, ScintillationLoss):
+                scint += loss
+            else:
+                additive += loss
+        if not has_rain:
+            return additive + scint
+        return additive + math.hypot(rain, scint)
 
     def per_component_losses_db(
         self,

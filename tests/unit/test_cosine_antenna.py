@@ -80,10 +80,13 @@ class TestCosineRolloffAntenna:
             peak_gain_dbi=35.0, theta_3db_deg=2.0,
             boresight_az_deg=5.0, boresight_el_deg=3.0,
         )
-        theta = np.array([5.0])
-        phi = np.array([3.0])
-        gain = ant.gain_dbi(theta, phi, 19.7e9)
-        assert gain[0] == pytest.approx(35.0)
+        # Grid offsets go through gain_toward_dbi; gain_dbi takes antenna-frame angles.
+        assert ant.gain_toward_dbi(5.0, 3.0, 19.7e9) == pytest.approx(35.0)
+        theta = np.array([np.hypot(5.0, 3.0)])
+        phi = np.array([np.degrees(np.arctan2(3.0, 5.0))])
+        assert ant.gain_dbi(theta, phi, 19.7e9)[0] == pytest.approx(35.0)
+        # Antenna-frame (theta=5, phi=3) is a different direction, off the peak.
+        assert ant.gain_dbi(np.array([5.0]), np.array([3.0]), 19.7e9)[0] < 34.0
 
     def test_gain_toward_dbi_scalar(self) -> None:
         ant = CosineRolloffAntenna(

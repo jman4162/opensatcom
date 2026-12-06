@@ -38,11 +38,12 @@ class TestSourceDispatch:
         assert antenna._data.n_elements == 4
 
     def test_unknown_source_rejected(self):
-        with pytest.raises(ValueError, match="unknown coupling.source"):
+        # The schema refuses it before any builder runs.
+        with pytest.raises(ValueError, match="edgefem_json"):
             _build_antenna(_end(source="hfss", artifact_path=str(NPZ)))
 
     def test_missing_artifact_path_rejected(self):
-        with pytest.raises(ValueError, match="artifact_path required"):
+        with pytest.raises(ValueError, match="artifact_path is required"):
             _build_antenna(_end())
 
 

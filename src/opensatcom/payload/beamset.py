@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
@@ -24,7 +25,16 @@ class BeamSet:
     propagation : PropagationModel
         Propagation model used for path loss computation.
     rf_chain : RFChainModel
-        Shared RF chain parameters (e.g., noise temperature).
+        Shared RF chain parameters. ``tx_power_w`` is the payload's total RF
+        power: beam powers adding up to more raise a warning.
+        ``tx_losses_db`` is applied to every beam's EIRP.
+        ``rx_noise_temp_k`` is used for victims without a system
+        temperature of their own.
+
+    Raises
+    ------
+    ValueError
+        If two beams share a ``beam_id``.
     """
 
     def __init__(
@@ -36,6 +46,16 @@ class BeamSet:
     ) -> None:
         self._beams = list(beams)
         self._beam_map = {b.beam_id: b for b in self._beams}
+        if len(self._beam_map) != len(self._beams):
+            raise ValueError("beam_id values must be unique within a BeamSet")
+        total_w = sum(b.tx_power_w for b in self._beams)
+        if total_w > rf_chain.tx_power_w * (1.0 + 1e-9):
+            warnings.warn(
+                f"Beam powers add up to {total_w:g} W, more than the payload's "
+                f"rf_chain.tx_power_w = {rf_chain.tx_power_w:g} W",
+                UserWarning,
+                stacklevel=2,
+            )
         self.scenario = scenario
         self.propagation = propagation
         self.rf_chain = rf_chain

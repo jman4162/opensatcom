@@ -23,7 +23,18 @@ def slant_range_m(terminal_alt_m: float, sat_alt_m: float, elev_deg: float) -> f
     -------
     float
         Slant range in metres.
+
+    Raises
+    ------
+    ValueError
+        If the satellite is below the terminal (arguments swapped, or a
+        space terminal passed as the ground end).
     """
+    if sat_alt_m < terminal_alt_m:
+        raise ValueError(
+            f"sat_alt_m ({sat_alt_m:g} m) is below terminal_alt_m ({terminal_alt_m:g} m): "
+            "pass the ground terminal's altitude first"
+        )
     r_t = EARTH_RADIUS_M + terminal_alt_m
     r_s = EARTH_RADIUS_M + sat_alt_m
     elev_rad = math.radians(elev_deg)

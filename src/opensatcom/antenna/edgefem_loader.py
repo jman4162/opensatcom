@@ -16,8 +16,7 @@ class CouplingData:
     Attributes
     ----------
     coupling_matrix : complex scattering matrix, shape (N_elem, N_elem).
-        Consumers apply the (I + S)^-1 coupling correction; see
-        CouplingAwareAntenna.
+        CouplingAwareAntenna uses it for active reflection and mismatch.
     element_patterns : linear complex voltage patterns relative to isotropic,
         shape (N_elem, N_theta, N_phi); |p|^2 is element gain.
     theta_grid_deg : polar angle from the array normal, degrees, shape

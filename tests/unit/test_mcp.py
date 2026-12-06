@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 
 import pytest
 
@@ -32,7 +33,7 @@ HELLO_WORLD_CONFIG: dict = {
         "required_value": 6.0,
     },
     "terminals": {
-        "tx": {"name": "sat", "lat_deg": 0.0, "lon_deg": 0.0, "alt_m": 550e3},
+        "tx": {"name": "sat", "lat_deg": 40.5, "lon_deg": -122.3, "alt_m": 550e3},
         "rx": {
             "name": "ut",
             "lat_deg": 47.6,
@@ -131,15 +132,66 @@ def test_trade_batch_and_pareto_round_trip():
     assert 1 <= front["n_front"] <= 6
 
 
-def test_report_render_snapshot(tmp_path):
+def test_report_render_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENSATCOM_MCP_OUTPUT_DIR", str(tmp_path))
     snap = asyncio.run(tools_link.link_snapshot(HELLO_WORLD_CONFIG))
     assert snap["status"] == "completed" and snap["breakdown"]
-    out = tmp_path / "report.html"
     result = asyncio.run(
-        tools_report.report_render_snapshot(snap["breakdown"], HELLO_WORLD_CONFIG, str(out))
+        tools_report.report_render_snapshot(snap["breakdown"], HELLO_WORLD_CONFIG, "r/report.html")
     )
     assert result["status"] == "saved"
+    out = tmp_path / "r" / "report.html"
+    assert result["output_path"] == str(out)
     assert out.exists() and out.stat().st_size > 0
+
+
+def test_report_outside_the_output_root_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENSATCOM_MCP_OUTPUT_DIR", str(tmp_path / "root"))
+    for path in (str(tmp_path / "elsewhere.html"), "/etc/evil.html"):
+        result = asyncio.run(
+            tools_report.report_render_snapshot({"a": 1.0}, HELLO_WORLD_CONFIG, path)
+        )
+        assert result["status"] == "failed"
+        assert "outside" in result["error"]
+    assert not (tmp_path / "elsewhere.html").exists()
+
+
+def test_report_through_a_symlink_out_of_the_root_rejected(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "link").symlink_to(tmp_path)
+    monkeypatch.setenv("OPENSATCOM_MCP_OUTPUT_DIR", str(root))
+    result = asyncio.run(
+        tools_report.report_render_snapshot({"a": 1.0}, HELLO_WORLD_CONFIG, "link/evil.html")
+    )
+    assert result["status"] == "failed"
+    assert not (tmp_path / "evil.html").exists()
+
+
+def test_link_snapshot_defaults_to_terminal_geometry():
+    from opensatcom.cli.builders import build_link_inputs_from_config, snapshot_geometry
+    from opensatcom.io.config_loader import ProjectConfig
+
+    result = asyncio.run(tools_link.link_snapshot(HELLO_WORLD_CONFIG))
+    cfg = ProjectConfig.model_validate(HELLO_WORLD_CONFIG)
+    elev, az, rng = snapshot_geometry(cfg, build_link_inputs_from_config(cfg))
+    assert result["elev_deg"] == pytest.approx(elev)
+    assert result["az_deg"] == pytest.approx(az)
+    assert result["range_m"] == pytest.approx(rng)
+
+
+def test_trade_batch_applies_dotted_paths():
+    cases = [{"rf_chain.tx_power_w": 100.0}, {"rf_chain.tx_power_w": 400.0}]
+    batch = asyncio.run(tools_trade.trade_batch(cases, HELLO_WORLD_CONFIG))
+    assert batch["status"] == "completed"
+    eirp = [row["eirp_dbw"] for row in batch["results"]]
+    assert eirp[1] - eirp[0] == pytest.approx(10.0 * math.log10(4.0), abs=1e-9)
+
+
+def test_trade_batch_reports_unknown_parameters():
+    batch = asyncio.run(tools_trade.trade_batch([{"tx_pwr": 1.0}], HELLO_WORLD_CONFIG))
+    assert batch["status"] == "failed"
+    assert "tx_pwr" in batch["error"]
 
 
 def test_errors_returned_not_raised():
@@ -148,9 +200,10 @@ def test_errors_returned_not_raised():
     assert "error" in result
 
 
-def test_path_traversal_rejected(tmp_path):
+def test_path_traversal_rejected(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENSATCOM_MCP_OUTPUT_DIR", str(tmp_path))
     result = asyncio.run(
         tools_report.report_render_snapshot({"a": 1.0}, HELLO_WORLD_CONFIG, "../../etc/evil.html")
     )
     assert result["status"] == "failed"
-    assert "traversal" in result["error"]
+    assert "outside" in result["error"]

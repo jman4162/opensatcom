@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import math
+
 from opensatcom.core.models import ModCod
 from opensatcom.core.protocols import PerformanceCurve
 from opensatcom.modem.analytic_curves import AnalyticBERCurve
 
-# DVB-S2 standard ModCod definitions
-# (name, bits_per_symbol, code_rate, required_ebn0_db at BLER=1e-5)
+# DVB-S2 ModCods with the ideal Es/N0 (dB) of ETSI EN 302 307-1 Table 13:
+# AWGN, normal FECFRAME (64 800 bits), packet error rate 1e-7.
+# (name, bits_per_symbol, code_rate, required Es/N0 in dB)
 _DVB_S2_TABLE: list[tuple[str, float, float, float]] = [
     # QPSK (2 bits/symbol)
     ("QPSK_1/4", 2.0, 0.25, -2.35),
@@ -66,19 +69,32 @@ def get_dvbs2_modcod_table() -> list[ModCod]:
     return list(DVB_S2_MODCODS)
 
 
+#: Reference packet error rate of the Table 13 thresholds.
+DVB_S2_REFERENCE_PER = 1e-7
+
+#: Ideal Es/N0 thresholds (dB) keyed by ModCod name, ETSI EN 302 307-1 Table 13.
+DVB_S2_ESN0_DB: dict[str, float] = {name: esn0 for name, _, _, esn0 in _DVB_S2_TABLE}
+
+
 def get_dvbs2_performance_curves() -> dict[str, PerformanceCurve]:
     """Return analytic performance curves for all DVB-S2 ModCods.
+
+    Each curve is a function of Eb/N0 (per information bit). It is anchored
+    so that at PER 1e-7 the ModCod needs exactly the Es/N0 of ETSI
+    EN 302 307-1 Table 13, i.e. Eb/N0 = Es/N0 - 10 log10(bits_per_symbol *
+    code_rate).
 
     Returns
     -------
     dict of str to PerformanceCurve
-        Analytic BER curves keyed by ModCod name.
+        Analytic BLER curves keyed by ModCod name.
     """
     curves: dict[str, PerformanceCurve] = {}
-    for name, bps, cr, req_ebn0 in _DVB_S2_TABLE:
+    for name, bps, cr, esn0 in _DVB_S2_TABLE:
         curves[name] = AnalyticBERCurve(
             bits_per_symbol=bps,
             code_rate=cr,
-            required_ebn0_ref_db=req_ebn0,
+            required_ebn0_ref_db=esn0 - 10.0 * math.log10(bps * cr),
+            reference_bler=DVB_S2_REFERENCE_PER,
         )
     return curves

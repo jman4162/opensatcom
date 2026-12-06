@@ -22,7 +22,7 @@ def _make_beamset(n_beams: int = 3) -> BeamSet:
 
     scenario = Scenario("dl", "downlink", 19.7e9, 200e6, "RHCP", "ebn0_db", 6.0)
     prop = CompositePropagation([FreeSpacePropagation()])
-    rf = RFChainModel(tx_power_w=100.0, tx_losses_db=2.0, rx_noise_temp_k=500.0)
+    rf = RFChainModel(tx_power_w=1000.0, tx_losses_db=2.0, rx_noise_temp_k=500.0)
     return BeamSet(beams, scenario, prop, rf)
 
 

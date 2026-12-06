@@ -1,6 +1,7 @@
 """Integration test: CLI beammap command produces artifacts."""
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -32,7 +33,7 @@ BEAMMAP_CONFIG = {
         "tx": {"model": "parametric", "parametric": {"gain_dbi": 35.0}},
         "rx": {"model": "parametric", "parametric": {"gain_dbi": 35.0}},
     },
-    "rf_chain": {"tx_power_w": 100.0, "tx_losses_db": 0.0, "rx_noise_temp_k": 500.0},
+    "rf_chain": {"tx_power_w": 200.0, "tx_losses_db": 0.0, "rx_noise_temp_k": 500.0},
     "propagation": {"model": "composite", "components": [{"type": "fspl"}]},
     "payload": {
         "beam_selection": "max_gain",
@@ -78,7 +79,7 @@ class TestCLIBeammap:
                 yaml.dump(config, f)
 
             result = subprocess.run(
-                ["opensatcom", "beammap", str(config_path)],
+                [sys.executable, "-m", "opensatcom.cli", "beammap", str(config_path)],
                 capture_output=True, text=True, timeout=60,
             )
 
@@ -115,7 +116,7 @@ class TestCLIBeammap:
                 yaml.dump(config, f)
 
             result = subprocess.run(
-                ["opensatcom", "beammap", str(config_path)],
+                [sys.executable, "-m", "opensatcom.cli", "beammap", str(config_path)],
                 capture_output=True, text=True, timeout=60,
             )
 

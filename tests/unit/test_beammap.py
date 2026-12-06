@@ -32,7 +32,7 @@ def _make_2beam_beamset() -> BeamSet:
     beam1 = Beam("B1", 5.0, 0.0, 100.0, ant1)
     sc = Scenario("dl", "downlink", 19.7e9, 200e6, "RHCP", "ebn0_db", 6.0)
     prop = CompositePropagation([FreeSpacePropagation()])
-    rf = RFChainModel(tx_power_w=100.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
+    rf = RFChainModel(tx_power_w=200.0, tx_losses_db=0.0, rx_noise_temp_k=500.0)
     return BeamSet([beam0, beam1], sc, prop, rf)
 
 
@@ -96,9 +96,10 @@ class TestBeamMap:
         df = bm.to_dataframe()
         assert len(df) == 2
         expected_cols = {
-            "az_deg", "el_deg", "serving_beam_id", "signal_dbw",
-            "interference_dbw", "noise_dbw", "cnir_db", "sinr_db",
-            "cn0_dbhz", "ebn0_db", "margin_db", "throughput_mbps",
+            "az_deg", "el_deg", "serving_beam_id", "ground_elev_deg", "range_m",
+            "signal_dbw", "interference_dbw", "noise_dbw", "cnir_db", "sinr_db",
+            "cn0_dbhz", "cn0i_dbhz", "ebn0_db", "margin_db", "throughput_mbps",
+            "selected_modcod",
         }
         assert set(df.columns) == expected_cols
 
@@ -136,3 +137,27 @@ class TestBeamMap:
         assert "B1" in summary
         assert summary["B0"]["points_served"] == 1.0
         assert summary["B1"]["points_served"] == 1.0
+
+
+class TestFixedRangeOffEarth:
+    def test_points_without_a_ground_intersection_are_skipped(self) -> None:
+        import pytest
+
+        from opensatcom.core.models import PropagationConditions, Terminal
+
+        grid = np.arange(-10.0, 11.0, 5.0)
+        with pytest.warns(UserWarning, match="left out"):
+            bm = compute_beam_map(
+                _make_2beam_beamset(),
+                grid,
+                grid,
+                ParametricAntenna(gain_dbi=35.0),
+                Terminal("ut", 0.0, 0.0, 0.0, system_noise_temp_k=500.0),
+                37_000e3,
+                PropagationConditions(),
+            )
+        # (10, 10) is 14.1 deg off nadir: 37000 km * sin(14.1 deg) > R_earth.
+        kept = {(p.az_deg, p.el_deg) for p in bm.points}
+        assert (0.0, 0.0) in kept
+        assert (10.0, 10.0) not in kept
+        assert 0 < len(kept) < grid.size**2
