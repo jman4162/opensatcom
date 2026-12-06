@@ -157,6 +157,10 @@ class Scenario:
             )
         if self.freq_hz <= 0.0 or self.bandwidth_hz <= 0.0:
             raise ValueError("Scenario freq_hz and bandwidth_hz must be positive")
+        if self.required_metric == "throughput_mbps" and self.required_value <= 0.0:
+            raise ValueError(
+                "Scenario required_value must be positive for required_metric 'throughput_mbps'"
+            )
         if self.data_rate_bps is not None and self.data_rate_bps <= 0.0:
             raise ValueError("Scenario data_rate_bps must be positive")
 

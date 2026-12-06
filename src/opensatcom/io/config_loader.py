@@ -59,6 +59,15 @@ class ScenarioSection(_Strict):
     data_rate_bps: float | None = Field(default=None, gt=0.0)
     misc: dict[str, Any] | None = None
 
+    @model_validator(mode="after")
+    def _throughput_requirement_positive(self) -> ScenarioSection:
+        if self.required_metric == "throughput_mbps" and self.required_value <= 0.0:
+            raise ValueError(
+                "scenario.required_value must be positive for required_metric "
+                "'throughput_mbps' (the margin is 10 log10(throughput / required_value))"
+            )
+        return self
+
 
 class TerminalSection(_Strict):
     """Single terminal definition (ground station or satellite)."""
@@ -152,6 +161,11 @@ class CouplingConfig(_Strict):
     def _artifact_when_enabled(self) -> CouplingConfig:
         if self.enabled and self.artifact_path is None:
             raise ValueError("coupling.artifact_path is required when coupling is enabled")
+        if self.freq_hz is not None and self.source != "edgefem_json":
+            raise ValueError(
+                "coupling.freq_hz selects a frequency from an EdgeFEM ArrayPackage and "
+                "applies only to source 'edgefem_json'; an .npz artifact has one frequency"
+            )
         return self
 
 
@@ -478,6 +492,42 @@ class ProjectConfig(_Strict):
     reports: ReportsSection | None = None
     payload: PayloadSection | None = None
     trades: TradesSection | None = None
+
+    @model_validator(mode="after")
+    def _cross_section(self) -> ProjectConfig:
+        rf = self.rf_chain
+        if (
+            self.terminals.rx.system_noise_temp_k is None
+            and not rf.stages
+            and rf.rx_noise_temp_k <= 0.0
+        ):
+            raise ValueError(
+                "the receive system temperature is unset: give terminals.rx."
+                "system_noise_temp_k, rf_chain.rx_noise_temp_k or rf_chain.stages"
+            )
+        if self.scenario.required_metric == "throughput_mbps" and not (
+            self.modem is not None and self.modem.enabled
+        ):
+            raise ValueError(
+                "required_metric 'throughput_mbps' needs a modem: add modem: {enabled: true}"
+            )
+        ground_end = "rx" if self.scenario.direction == "downlink" else "tx"
+        for end in ("tx", "rx"):
+            pointing = getattr(self.antenna, end).pointing
+            if pointing is None:
+                continue
+            on_ground = end == ground_end
+            if pointing.mode == "nadir" and on_ground:
+                raise ValueError(
+                    f"antenna.{end} is the ground end of this {self.scenario.direction}: "
+                    f"'nadir' pointing applies to the space end only"
+                )
+            if pointing.mode == "fixed" and not on_ground:
+                raise ValueError(
+                    f"antenna.{end} is the space end of this {self.scenario.direction}: "
+                    f"'fixed' pointing applies to the ground end only (use 'nadir')"
+                )
+        return self
 
 
 def load_config(path: str | Path) -> ProjectConfig:

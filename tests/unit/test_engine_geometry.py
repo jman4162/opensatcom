@@ -231,7 +231,10 @@ class TestMetrics:
 
     def test_throughput_requirement_needs_modem(self) -> None:
         li = _geo_downlink(ParametricAntenna(40.0), ParametricAntenna(40.0))
-        li = replace(li, scenario=replace(li.scenario, required_metric="throughput_mbps"))
+        li = replace(
+            li,
+            scenario=replace(li.scenario, required_metric="throughput_mbps", required_value=10.0),
+        )
         with pytest.raises(ValueError, match="modem"):
             DefaultLinkEngine().evaluate_snapshot(45.0, 0.0, 37_000e3, li, PropagationConditions())
 

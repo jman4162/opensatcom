@@ -278,3 +278,73 @@ class TestWorldAndTrades:
         assert (cfg.geometry.elev_deg, cfg.geometry.az_deg) == (25.0, 180.0)
         with pytest.raises(ValidationError):
             _validate(_cfg(geometry={"elev_deg": 95.0}))
+
+
+class TestCrossSectionChecks:
+    """Combinations that would only fail inside a run are schema errors."""
+
+    def test_receive_system_temperature_required(self) -> None:
+        cfg = _cfg()
+        del cfg["terminals"]["rx"]["system_noise_temp_k"]
+        with pytest.raises(ValidationError, match="system_noise_temp_k"):
+            _validate(cfg)
+
+    def test_receive_temperature_from_rf_chain_accepted(self) -> None:
+        cfg = _cfg(rf_chain__rx_noise_temp_k=290.0)
+        del cfg["terminals"]["rx"]["system_noise_temp_k"]
+        _validate(cfg)
+
+    def test_receive_temperature_from_stages_accepted(self) -> None:
+        stages = [{"name": "lna", "gain_db": 30.0, "nf_db": 1.0}]
+        cfg = _cfg(rf_chain={"tx_power_w": 10.0, "stages": stages})
+        del cfg["terminals"]["rx"]["system_noise_temp_k"]
+        _validate(cfg)
+
+    @pytest.mark.parametrize("value", [0.0, -1.0])
+    def test_throughput_requirement_must_be_positive(self, value: float) -> None:
+        cfg = _cfg(
+            scenario__required_metric="throughput_mbps",
+            scenario__required_value=value,
+            modem={"enabled": True},
+        )
+        with pytest.raises(ValidationError, match="required_value"):
+            _validate(cfg)
+
+    def test_throughput_requirement_needs_a_modem(self) -> None:
+        cfg = _cfg(scenario__required_metric="throughput_mbps", scenario__required_value=10.0)
+        with pytest.raises(ValidationError, match="modem"):
+            _validate(cfg)
+
+    def test_nadir_pointing_on_the_ground_end_rejected(self) -> None:
+        cfg = _cfg(antenna__rx__pointing={"mode": "nadir"})  # rx is the ground end
+        with pytest.raises(ValidationError, match="nadir"):
+            _validate(cfg)
+
+    def test_fixed_pointing_on_the_space_end_rejected(self) -> None:
+        cfg = _cfg(antenna__tx__pointing={"mode": "fixed"})  # tx is the satellite
+        with pytest.raises(ValidationError, match="fixed"):
+            _validate(cfg)
+
+    def test_pointing_ends_follow_the_direction(self) -> None:
+        # On an uplink the tx end is on the ground, so fixed pointing is valid there.
+        cfg = _cfg(scenario__direction="uplink", antenna__tx__pointing={"mode": "fixed"})
+        cfg["terminals"]["tx"], cfg["terminals"]["rx"] = (
+            cfg["terminals"]["rx"],
+            cfg["terminals"]["tx"],
+        )
+        cfg["terminals"]["rx"]["system_noise_temp_k"] = 500.0
+        _validate(cfg)
+
+    def test_coupling_freq_hz_needs_the_json_source(self) -> None:
+        coupling = {"enabled": True, "artifact_path": "a.npz", "freq_hz": 28e9}
+        with pytest.raises(ValidationError, match="freq_hz"):
+            _validate(_cfg(antenna__tx__coupling=coupling))
+
+
+class TestScenarioModel:
+    @pytest.mark.parametrize("value", [0.0, -1.0])
+    def test_throughput_requirement_must_be_positive(self, value: float) -> None:
+        from opensatcom.core.models import Scenario
+
+        with pytest.raises(ValueError, match="required_value"):
+            Scenario("s", "downlink", 20e9, 100e6, "RHCP", "throughput_mbps", value)
