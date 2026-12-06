@@ -33,8 +33,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install and test
+        # Same extras as ci.yml, so the release gate runs every test CI runs.
         run: |
-          pip install -e ".[dev,pam,mcp]"
+          pip install -e ".[dev,pam,mcp,orbit,sensitivity]"
           pytest tests/ -v --tb=short
 
   publish:
